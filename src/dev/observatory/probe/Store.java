@@ -53,6 +53,38 @@ final class Store extends SQLiteOpenHelper {
     synchronized void reject(String id){getWritableDatabase().execSQL("UPDATE outbox SET acked=-1,attempts=attempts+1 WHERE id=?",new Object[]{id});}
     synchronized boolean queued(String id){try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM outbox WHERE id=?",new String[]{id})){return c.moveToFirst();}}
     synchronized void enqueue(String kind,String day,String id,JSONObject data){try{JSONObject row=obj("schema",1,"id",id,"kind",kind,"date",day,"data",data);ContentValues v=new ContentValues();v.put("id",id);v.put("kind",kind);v.put("day",day);v.put("payload",seal(row.toString()));v.put("created",System.currentTimeMillis());v.put("acked",0);getWritableDatabase().insertWithOnConflict("outbox",null,v,SQLiteDatabase.CONFLICT_IGNORE);}catch(Exception e){pref(ctx).edit().putString("last_error","queue:"+e.getClass().getSimpleName()).apply();}}
+    /** One encrypted, replaceable derived report per day. Raw history is never removed.
+     *  Read older queued reports as a migration-free fallback for existing installations. */
+    synchronized void cacheDashboard(long dayStart,JSONObject report){
+        if(report==null||!report.has("period_end_ms"))return;
+        try {
+            if(new StatFs(ctx.getFilesDir().getAbsolutePath()).getAvailableBytes()<268435456L)return;
+            ContentValues v=new ContentValues();
+            v.put("id","dashboard-"+day(dayStart));v.put("kind","dashboard");
+            v.put("ts",report.optLong("period_end_ms"));v.put("payload",seal(report.toString()));
+            if(getWritableDatabase().insertWithOnConflict("events",null,v,SQLiteDatabase.CONFLICT_REPLACE)!=-1)pref(ctx).edit().putLong("dashboard_updated_ms",System.currentTimeMillis()).apply();
+        }catch(Exception e){pref(ctx).edit().putString("last_error","dashboard_cache:"+e.getClass().getSimpleName()).apply();}
+    }
+    synchronized JSONObject dashboard(long dayStart){
+        String date=day(dayStart);JSONObject best=null;
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT payload FROM events WHERE id=?",new String[]{"dashboard-"+date})){
+            if(c.moveToFirst())best=new JSONObject(open(c.getString(0)));
+        }catch(Exception e){pref(ctx).edit().putString("last_error","dashboard_read:"+e.getClass().getSimpleName()).apply();}
+        // Old APKs persisted all report envelopes, including acknowledged ones. Read a bounded
+        // set only if a current cache does not already supply this day's reports.
+        if(best!=null)return best;
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT payload FROM outbox WHERE day=? AND kind IN ('daily','snapshot') ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END,created DESC LIMIT 12",new String[]{date,"daily-"+date})){
+            while(c.moveToNext()){
+                try{
+                    JSONObject data=new JSONObject(open(c.getString(0))).optJSONObject("data");
+                    if(data==null||!data.has("period_start_ms")||!data.has("period_end_ms")||!data.has("usage"))continue;
+                    if(best==null||data.optLong("period_end_ms")>best.optLong("period_end_ms"))best=data;
+                }catch(Exception ignored){}
+            }
+        }catch(Exception e){pref(ctx).edit().putString("last_error","dashboard_history:"+e.getClass().getSimpleName()).apply();}
+        return best;
+    }
+
     static final class Pending{final String id,kind,payload;Pending(String i,String k,String p){id=i;kind=k;payload=p;}}
     synchronized List<Pending> next(){List<Pending> a=new ArrayList<>();try(Cursor c=getReadableDatabase().query("outbox",new String[]{"id","kind","payload"},"acked=0",null,null,null,"CASE WHEN kind='signal' THEN 0 ELSE 1 END, created ASC","10")){while(c.moveToNext())a.add(new Pending(c.getString(0),c.getString(1),open(c.getString(2))));}catch(Exception e){pref(ctx).edit().putString("last_error","outbox:"+e.getClass().getSimpleName()).apply();}return a;}
     synchronized void ack(String id){getWritableDatabase().execSQL("UPDATE outbox SET acked=1,attempts=attempts+1 WHERE id=?",new Object[]{id});}
