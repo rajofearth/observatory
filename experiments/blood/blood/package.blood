@@ -1,0 +1,5 @@
+Package {
+    name: "aggregate"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["observatory_histogram"] }
+}
