@@ -1,0 +1,12 @@
+build/
+private-signing/
+*.jks
+*.p12
+*.keystore
+*.apk
+*.idsig
+*.jsonl
+*.ndjson
+**/device-probe-report*.json
+*.log
+.env*
