@@ -73,17 +73,20 @@ final class Store extends SQLiteOpenHelper {
     synchronized long failed(){try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM outbox WHERE acked=-1",null)){return c.moveToFirst()?c.getLong(0):0;}catch(Exception e){return 0;}}
     synchronized void reject(String id){getWritableDatabase().execSQL("UPDATE outbox SET acked=-1,attempts=attempts+1 WHERE id=?",new Object[]{id});}
     synchronized boolean queued(String id){try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM outbox WHERE id=?",new String[]{id})){return c.moveToFirst();}}
-    synchronized void enqueue(String kind,String day,String id,JSONObject data){try{JSONObject row=obj("schema",1,"id",id,"kind",kind,"date",day,"data",data);ContentValues v=new ContentValues();v.put("id",id);v.put("kind",kind);v.put("day",day);v.put("payload",seal(row.toString()));v.put("created",System.currentTimeMillis());v.put("acked",0);getWritableDatabase().insertWithOnConflict("outbox",null,v,SQLiteDatabase.CONFLICT_IGNORE);}catch(Exception e){pref(ctx).edit().putString("last_error","queue:"+e.getClass().getSimpleName()).apply();}}
+    void enqueue(String kind,String day,String id,JSONObject data){enqueue(kind,day,id,data,generation(ctx));}
+    synchronized void enqueue(String kind,String day,String id,JSONObject data,long gen){if(!capturing(ctx,gen))return;try{JSONObject row=obj("schema",1,"id",id,"kind",kind,"date",day,"data",data);ContentValues v=new ContentValues();v.put("id",id);v.put("kind",kind);v.put("day",day);v.put("payload",seal(row.toString()));v.put("created",System.currentTimeMillis());v.put("acked",0);if(!capturing(ctx,gen))return;getWritableDatabase().insertWithOnConflict("outbox",null,v,SQLiteDatabase.CONFLICT_IGNORE);}catch(Exception e){pref(ctx).edit().putString("last_error","queue:"+e.getClass().getSimpleName()).apply();}}
     /** One encrypted, replaceable derived report per day. Raw history is never removed.
      *  Read older queued reports as a migration-free fallback for existing installations. */
-    synchronized void cacheDashboard(long dayStart,JSONObject report){
+    void cacheDashboard(long dayStart,JSONObject report){cacheDashboard(dayStart,report,generation(ctx));}
+    synchronized void cacheDashboard(long dayStart,JSONObject report,long gen){if(!capturing(ctx,gen))return;
         if(report==null||!report.has("period_end_ms"))return;
         try {
             if(new StatFs(ctx.getFilesDir().getAbsolutePath()).getAvailableBytes()<268435456L)return;
             ContentValues v=new ContentValues();
             v.put("id","dashboard-"+day(dayStart));v.put("kind","dashboard");
             v.put("ts",report.optLong("period_end_ms"));v.put("payload",seal(report.toString()));
-            if(getWritableDatabase().insertWithOnConflict("events",null,v,SQLiteDatabase.CONFLICT_REPLACE)!=-1)pref(ctx).edit().putLong("dashboard_updated_ms",System.currentTimeMillis()).apply();
+            if(!capturing(ctx,gen))return;
+            if(getWritableDatabase().insertWithOnConflict("events",null,v,SQLiteDatabase.CONFLICT_REPLACE)!=-1)pref(ctx).edit().putLong("dashboard_updated_ms",System.currentTimeMillis()).putString("dashboard_updated_day",day(dayStart)).apply();
         }catch(Exception e){pref(ctx).edit().putString("last_error","dashboard_cache:"+e.getClass().getSimpleName()).apply();}
     }
     synchronized JSONObject dashboard(long dayStart){
