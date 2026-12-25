@@ -17,7 +17,7 @@ public final class CollectorJob extends JobService {
  static void now(Context c){try{c.getSystemService(JobScheduler.class).schedule(new JobInfo.Builder(SEND,new ComponentName(c,CollectorJob.class)).setMinimumLatency(0).setOverrideDeadline(10000).setPersisted(true).build());}catch(Exception e){Store.get(c).diagnostic("sync_schedule",e.getClass().getSimpleName());}}
  static synchronized void pauseTracking(Context c){
    SharedPreferences p=Store.pref(c);if(!Store.active(c))return;
-   long now=System.currentTimeMillis();
+   long now=System.currentTimeMillis();Store.endCapture(Store.generation(c),now);
    p.edit().putBoolean("active",false).putLong("capture_generation",Store.generation(c)+1)
        .putLong("last_pause_ms",now).remove("step_counter_last").remove("step_elapsed_last").remove("signal_first_ms").remove("signal_last_ms").remove("signal_count").commit();
    Store.get(c).addAsync("collection_state",now,Store.obj("enabled",false));
