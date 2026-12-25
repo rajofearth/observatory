@@ -169,8 +169,8 @@ final class Store extends SQLiteOpenHelper {
     synchronized void configToken(String token)throws Exception{pref(ctx).edit().putString("write_token_sealed",seal(token)).commit();}
     synchronized String token(){try{String s=pref(ctx).getString("write_token_sealed",null);return s==null?null:open(s);}catch(Exception e){return null;}}
     static String day(long t){return new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.ROOT).format(new Date(t));}
-    static long startOfDay(long t){Calendar c=Calendar.getInstance();c.setTimeInMillis(t);c.set(Calendar.HOUR_OF_DAY,0);c.set(Calendar.MINUTE,0);c.set(Calendar.SECOND,0);c.set(Calendar.MILLISECOND,0);return c.getTimeInMillis();}
-    static long plusDays(long t,int n){Calendar c=Calendar.getInstance();c.setTimeInMillis(t);c.add(Calendar.DATE,n);return c.getTimeInMillis();}
+    static long startOfDay(long t){java.time.ZoneId z=java.time.ZoneId.systemDefault();return java.time.Instant.ofEpochMilli(t).atZone(z).toLocalDate().atStartOfDay(z).toInstant().toEpochMilli();}
+    static long plusDays(long t,int n){java.time.ZoneId z=java.time.ZoneId.systemDefault();return java.time.Instant.ofEpochMilli(t).atZone(z).toLocalDate().plusDays(n).atStartOfDay(z).toInstant().toEpochMilli();}
 
     synchronized int migrateOldRows(int limit){SQLiteDatabase db=getWritableDatabase();List<String[]> old=new ArrayList<>();try(Cursor c=db.rawQuery("SELECT id,payload FROM events WHERE payload NOT LIKE 'v2.%' LIMIT ?",new String[]{""+limit})){while(c.moveToNext())old.add(new String[]{c.getString(0),c.getString(1)});}catch(Exception e){return 0;}if(old.isEmpty())return 0;db.beginTransaction();int migrated=0;try{for(String[] row:old){String next=seal(open(row[1]));db.execSQL("UPDATE events SET payload=? WHERE id=? AND payload=?",new Object[]{next,row[0],row[1]});migrated++;}db.setTransactionSuccessful();return migrated;}catch(Exception e){pref(ctx).edit().putString("last_error","legacy_migration:"+e.getClass().getSimpleName()).apply();return 0;}finally{db.endTransaction();}}
     synchronized void diagnostic(String tag,Object value){add("diagnostic",System.currentTimeMillis(),obj("event",tag,"value",value));}
