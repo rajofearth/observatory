@@ -10,3 +10,6 @@ private-signing/
 **/device-probe-report*.json
 *.log
 .env*
+private-sync/
+*.sqlite*
+*.db*
