@@ -11,9 +11,17 @@ import java.util.*;
 
 public final class MotionService extends Service implements SensorEventListener {
  static volatile boolean running=false;
- private SensorManager sm;private LocationManager lm;private Handler h;private TriggerEventListener motion;private Sensor motionSensor;private CancellationSignal locationCancel;private long lastMove=0,lastMotionSample=0;private boolean sampling=false;private double accelSq=0,gyroSq=0;private int accelN=0,gyroN=0;private static final int NOTIFY=748;private long lastVolume=0;
+ private SensorManager sm;private LocationManager lm;private Handler h;private TriggerEventListener motion;private Sensor motionSensor;private CancellationSignal locationCancel;private long lastMove=0,lastMotionSample=0;private boolean sampling=false;private double accelSq=0,gyroSq=0;private int accelN=0,gyroN=0;private static final int NOTIFY=748;private long volumeGeneration;private String lastVolumeState;private long lastSpaceCheck;private boolean enoughSpaceCached=true;
  private final BroadcastReceiver battery=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){if(Store.active(c))Store.get(c).addAsync("battery",System.currentTimeMillis(),Collector.battery(c));}};
  private ContentObserver vol;
+ private final Runnable volumeSample=()->{
+     if(!Store.capturing(this,volumeGeneration))return;
+     try{
+        JSONObject audio=Collector.audio(this);String state=audio.toString();
+        if(!state.equals(lastVolumeState)){lastVolumeState=state;Store.get(this).addAsyncCaptured("audio",System.currentTimeMillis(),volumeGeneration,audio);}
+     }catch(Exception e){Store.get(this).addAsync("diagnostic",System.currentTimeMillis(),Store.obj("event","volume_sample","value",e.getClass().getSimpleName()));}
+ };
+
  private final BroadcastReceiver packageEvents=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){if(!Store.active(c)||i.getData()==null)return;String p=i.getData().getSchemeSpecificPart();if(p==null)return;String action=i.getAction();if(Intent.ACTION_PACKAGE_REMOVED.equals(action)&&i.getBooleanExtra(Intent.EXTRA_REPLACING,false))return;Store.get(c).addAsync("package_change",System.currentTimeMillis(),Store.obj("package",p,"event",action,"replacing",i.getBooleanExtra(Intent.EXTRA_REPLACING,false)));Store.pref(c).edit().remove("inventory_day").apply();}};
  private final Runnable nextFix=()->requestFix();
  @Override public IBinder onBind(Intent i){return null;}
@@ -32,12 +40,12 @@ public final class MotionService extends Service implements SensorEventListener 
    try{startForeground(NOTIFY,note);}catch(Exception e){Store.get(this).diagnostic("foreground_unavailable",e.getClass().getSimpleName());stopSelf();return;}running=true;Store.get(this).diagnostic("motion_service_started",true);
    try{IntentFilter f=new IntentFilter();f.addAction(Intent.ACTION_POWER_CONNECTED);f.addAction(Intent.ACTION_POWER_DISCONNECTED);f.addAction(Intent.ACTION_BATTERY_LOW);f.addAction(Intent.ACTION_BATTERY_OKAY);registerReceiver(battery,f);}catch(Exception ignored){}
    try{IntentFilter pf=new IntentFilter();pf.addAction(Intent.ACTION_PACKAGE_ADDED);pf.addAction(Intent.ACTION_PACKAGE_REMOVED);pf.addAction(Intent.ACTION_PACKAGE_REPLACED);pf.addDataScheme("package");registerReceiver(packageEvents,pf);}catch(Exception ignored){}
-   try{vol=new ContentObserver(h){@Override public void onChange(boolean selfChange){long now=System.currentTimeMillis();if(now-lastVolume>1000&&Store.active(MotionService.this)){lastVolume=now;Store.get(MotionService.this).addAsync("audio",now,Collector.audio(MotionService.this));}}};getContentResolver().registerContentObserver(Settings.System.CONTENT_URI,true,vol);}catch(Exception e){Store.get(this).diagnostic("volume_observer",e.getClass().getSimpleName());}
+   try{vol=new ContentObserver(h){@Override public void onChange(boolean selfChange){if(Store.active(MotionService.this)){volumeGeneration=Store.generation(MotionService.this);h.removeCallbacks(volumeSample);h.postDelayed(volumeSample,350);}}};getContentResolver().registerContentObserver(Settings.System.CONTENT_URI,true,vol);}catch(Exception e){Store.get(this).diagnostic("volume_observer",e.getClass().getSimpleName());}
    if(Collector.grant(this,android.Manifest.permission.ACTIVITY_RECOGNITION)){Sensor step=sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);if(step!=null)try{sm.registerListener(this,step,SensorManager.SENSOR_DELAY_NORMAL,60000000);}catch(Exception e){Store.get(this).diagnostic("step_sensor",e.getClass().getSimpleName());}}
    motionSensor=sm.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION);motion=new TriggerEventListener(){@Override public void onTrigger(TriggerEvent e){if(!Store.active(MotionService.this))return;lastMove=System.currentTimeMillis();Store.get(MotionService.this).addAsync("significant_motion",lastMove,Store.obj("detected",true));sampleMotion();h.removeCallbacks(nextFix);h.post(nextFix);registerMotion();}};registerMotion();h.post(nextFix);
  }
  private int statusIcon(){int icon=getResources().getIdentifier("ic_observatory_status","drawable",getPackageName());return icon!=0?icon:android.R.drawable.ic_menu_compass;}
- private boolean enoughSpace(){return new StatFs(getFilesDir().getAbsolutePath()).getAvailableBytes()>536870912L;}
+ private boolean enoughSpace(){long now=SystemClock.elapsedRealtime();if(lastSpaceCheck==0||now-lastSpaceCheck>=60000){enoughSpaceCached=new StatFs(getFilesDir().getAbsolutePath()).getAvailableBytes()>536870912L;lastSpaceCheck=now;}return enoughSpaceCached;}
  private void registerMotion(){if(motionSensor!=null&&running)try{sm.requestTriggerSensor(motion,motionSensor);}catch(Exception e){Store.get(this).diagnostic("motion_trigger",e.getClass().getSimpleName());}}
  @Override public int onStartCommand(Intent i,int flags,int id){if(i!=null&&"STOP".equals(i.getAction())){CollectorJob.pauseTracking(this);CollectorJob.stop(this);SignalListener.deactivate();stopSelf();return START_NOT_STICKY;}if(!Store.active(this)){stopSelf();return START_NOT_STICKY;}return START_STICKY;}
  @Override public void onAccuracyChanged(Sensor sensor,int accuracy){}
