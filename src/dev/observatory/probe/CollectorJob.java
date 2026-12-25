@@ -21,7 +21,7 @@ public final class CollectorJob extends JobService {
  // Snapshot reports used to be manual-only: a working background job could collect locally
  // without updating the cloud status at all. Two-hour automatic updates are small enough
  // for the personal backend, while daily/weekly and WhatsApp signals keep their own cadences.
- static final long SNAPSHOT_INTERVAL=2*60*60*1000L;
+ static final long SNAPSHOT_INTERVAL=2*60*60*1000L,DASHBOARD_INTERVAL=45*60000L;
  static void reports(Context c,boolean snapshot){
    Store s=Store.get(c);SharedPreferences p=Store.pref(c);long now=System.currentTimeMillis(),today=Store.startOfDay(now);
    long day=p.getLong("next_daily_start_ms",p.getLong("collection_start_day_ms",today));int n=0;
@@ -37,6 +37,10 @@ public final class CollectorJob extends JobService {
      day=end;p.edit().putLong("next_daily_start_ms",day).commit();n++;
    }
    Calendar clock=Calendar.getInstance();clock.setTimeInMillis(now);String currentDate=Store.day(now);
+   boolean snapshotDue=snapshot||(s.token()!=null&&now-p.getLong("last_snapshot_queued_ms",0)>=SNAPSHOT_INTERVAL);
+   boolean previewDue=clock.get(Calendar.HOUR_OF_DAY)>=21&&(!s.queued("daily-preview-"+currentDate)||(clock.get(Calendar.DAY_OF_WEEK)==Calendar.SUNDAY&&!s.queued("weekly-preview-"+currentDate)));
+   long lastDashboard=p.getLong("dashboard_updated_ms",0);
+   if(!snapshotDue&&!previewDue&&lastDashboard>=today&&now>=lastDashboard&&now-lastDashboard<DASHBOARD_INTERVAL)return;
    JSONObject current=Daily.report(c,today,now);Store.put(current,"partial",true);
    s.cacheDashboard(today,current);
    if(clock.get(Calendar.HOUR_OF_DAY)>=21){
@@ -46,7 +50,7 @@ public final class CollectorJob extends JobService {
        if(!s.queued(weeklyPreview)){JSONObject wk=Daily.weekly(c,Store.plusDays(today,-6),now);Store.put(wk,"partial",true);s.enqueue("weekly",currentDate,weeklyPreview,wk);}
      }
    }
-   if(snapshot||(s.token()!=null&&now-p.getLong("last_snapshot_queued_ms",0)>=SNAPSHOT_INTERVAL)){
+   if(snapshotDue){
      String id="snapshot-"+now;s.enqueue("snapshot",currentDate,id,current);
      if(s.queued(id))p.edit().putLong("last_snapshot_queued_ms",now).apply();
    }
