@@ -14,6 +14,31 @@ const AGGREGATE_FIELDS = [
   'collector_health_samples','coverage','package_changes','diagnostics','note'
 ];
 
+const PROJECTABLE_FIELDS = new Set([
+  'usage.apps','wifi_network.uid_buckets','mobile_network.uid_buckets',
+  'notification_statistics.apps','calls.frequent_callers','playback.apps',
+  'inventory.apps','inventory.permission_grants_by_name','inventory.added_since_previous_inventory',
+  'inventory.removed_since_previous_inventory','app_habits.top_apps','app_habits.inactive_candidates',
+  'battery.samples','audio_volume_samples','collector_health_samples','package_changes'
+]);
+function projectionMetadata(data) {
+  if (!own(data,'transport_projection')) return null;
+  const p=data.transport_projection;
+  if(!object(p)||p.limited!==true||p.reason!=='report_size_limit'||p.full_detail!=='retained_on_device'||
+     p.limit_bytes!==250000||!object(p.omitted_list_detail)) throw new Error('Invalid report projection metadata.');
+  const details={};
+  for(const [path,m] of Object.entries(p.omitted_list_detail)){
+    if(!PROJECTABLE_FIELDS.has(path)||!object(m)||!Number.isSafeInteger(m.original_count)||
+       !Number.isSafeInteger(m.included_count)||m.included_count<0||m.original_count<=m.included_count||
+       !['existing_order_prefix','most_recent'].includes(m.selection)) throw new Error('Invalid report projection metadata.');
+    const value=path.split('.').reduce((v,k)=>object(v)?v[k]:undefined,data);
+    if(!Array.isArray(value)||value.length!==m.included_count)throw new Error('Inconsistent report projection metadata.');
+    details[path]=pick(m,['original_count','included_count','selection']);
+  }
+  if(Object.keys(details).length===0)throw new Error('Empty report projection metadata.');
+  return {limited:true,reason:'report_size_limit',limit_bytes:250000,full_detail:'retained_on_device',omitted_list_detail:details};
+}
+
 function object(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
 function safeDate(s) {
   return typeof s === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(s) &&
@@ -65,6 +90,7 @@ function redactData(data) {
   // The server already rejects sensitive raw keys. Revalidate and narrow the
   // output again. Call labels may contain a human name; keep pseudonymous ID/counts.
   const out=pick(data,AGGREGATE_FIELDS);
+  const projection=projectionMetadata(data);if(projection)out.transport_projection=projection;
   if (object(out.calls)) {
     out.calls={...out.calls};
     if (Array.isArray(out.calls.frequent_callers)) {
@@ -83,8 +109,9 @@ function redactData(data) {
 const top = (v,n) => Array.isArray(v) ? v.slice(0,n) : [];
 function compact(data) {
   const o={...data};
+  const original=(path,available)=>o.transport_projection?.omitted_list_detail?.[path]?.original_count??available;
   const shrink=(k,name,n)=>{if(object(o[k])&&Array.isArray(o[k][name])){
-    const source=o[k][name];o[k]={...o[k],[name]:top(source,n),[name+'_total']:source.length};}};
+    const source=o[k][name];o[k]={...o[k],[name]:top(source,n),[name+'_total']:original(k+'.'+name,source.length),[name+'_received']:source.length};}};
   shrink('usage','apps',10);
   shrink('notification_statistics','apps',10);
   shrink('wifi_network','uid_buckets',5);shrink('mobile_network','uid_buckets',5);
@@ -92,8 +119,8 @@ function compact(data) {
   if (object(o.inventory)) {
     const i=o.inventory;
     o.inventory={...pick(i,['available','visible_count','system_count','non_system_count','last_inventory_ms']),
-      added_since_previous_inventory_count:Array.isArray(i.added_since_previous_inventory)?i.added_since_previous_inventory.length:null,
-      removed_since_previous_inventory_count:Array.isArray(i.removed_since_previous_inventory)?i.removed_since_previous_inventory.length:null,
+      added_since_previous_inventory_count:Array.isArray(i.added_since_previous_inventory)?original("inventory.added_since_previous_inventory",i.added_since_previous_inventory.length):null,
+      removed_since_previous_inventory_count:Array.isArray(i.removed_since_previous_inventory)?original("inventory.removed_since_previous_inventory",i.removed_since_previous_inventory.length):null,
       top_permission_grants:top(i.permission_grants_by_name,10)};
   }
   if (object(o.app_habits)) {
@@ -102,11 +129,11 @@ function compact(data) {
   }
   if (object(o.battery) && Array.isArray(o.battery.samples)) {
     const b=o.battery.samples;
-    o.battery={...o.battery,first_sample:b[0]??null,latest_sample:b.at(-1)??null,sample_count:b.length};
+    o.battery={...o.battery,first_sample:original("battery.samples",b.length)===b.length?(b[0]??null):null,latest_sample:b.at(-1)??null,sample_count:original("battery.samples",b.length),sample_detail_received:b.length};
     delete o.battery.samples;
   }
   for (const key of ['audio_volume_samples','collector_health_samples','package_changes']) {
-    if(Array.isArray(o[key])) {const a=o[key];o[key+'_count']=a.length;o[key+'_latest']=a.at(-1)??null;delete o[key];}
+    if(Array.isArray(o[key])) {const a=o[key];o[key+'_count']=original(key,a.length);o[key+'_detail_received']=a.length;o[key+'_latest']=a.at(-1)??null;delete o[key];}
   }
   return o;
 }
