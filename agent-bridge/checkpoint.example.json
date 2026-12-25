@@ -1,0 +1,13 @@
+{
+  "timezone": "Asia/Kolkata",
+  "last_processed_signal_id": null,
+  "last_successful_browser_check_utc": null,
+  "last_snapshot_id_seen": null,
+  "last_snapshot_received_utc": null,
+  "last_delivered_reports": {
+    "daily": {},
+    "weekly": {}
+  },
+  "notified_access_issue": false,
+  "notified_missing_report_dates": []
+}

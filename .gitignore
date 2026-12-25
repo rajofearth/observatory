@@ -13,3 +13,12 @@ private-signing/
 private-sync/
 *.sqlite*
 *.db*
+
+# Local artifacts and private data
+Observatory-Source-*.zip
+Device-Probe-Source-*.zip
+Observatory-*-layout-preview.png
+*.obsbackup
+*.bundle
+node_modules/
+private-data/
