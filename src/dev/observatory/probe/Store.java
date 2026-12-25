@@ -85,6 +85,83 @@ final class Store extends SQLiteOpenHelper {
         return best;
     }
 
+    // Portable history backup intentionally excludes every preference, Keystore key,
+    // authentication token and the outbox table. Only recognized local event data is
+    // decrypted in-memory, then immediately authenticated and encrypted by BackupFormat.
+    private static final Set<String> BACKUP_KINDS=new HashSet<>(Arrays.asList(
+        "usage","call","notification","battery","health","inventory","package_change",
+        "playback","gps","steps","significant_motion","motion_window","audio",
+        "diagnostic","dashboard"));
+    private static void validateBackupData(String id,String kind,long ts,String clear)throws Exception{
+        if(!BACKUP_KINDS.contains(kind))throw new java.io.IOException("Unknown history record type.");
+        JSONObject data=new JSONObject(clear); // import only valid object payloads
+        if("dashboard".equals(kind)){
+            if(!id.matches("dashboard-20[0-9]{2}-[0-9]{2}-[0-9]{2}")||!data.has("period_start_ms")||!data.has("period_end_ms")||!data.has("usage")||data.optLong("period_end_ms",-1)!=ts)
+                throw new java.io.IOException("Invalid dashboard history record.");
+        }
+    }
+    private static void backupRow(BackupFormat.Writer writer,String id,String kind,long ts,String clear)throws Exception{
+        validateBackupData(id,kind,ts,clear);
+        byte[] bytes=clear.getBytes(StandardCharsets.UTF_8);
+        BackupFormat.Record record=new BackupFormat.Record(id,kind,ts,bytes);
+        try{writer.write(record);}finally{record.clear();}
+    }
+    synchronized long exportBackup(BackupFormat.Writer writer)throws Exception{
+        SQLiteDatabase db=getReadableDatabase();long count=0,checkBytes=0;
+        // Store methods share this monitor; collector writes wait only while the
+        // encrypted local archive is built, not while SAF is reading or writing it.
+        try(Cursor cur=db.rawQuery("SELECT id,kind,ts,payload FROM events ORDER BY ts,id",null)){
+            while(cur.moveToNext()){
+                String id=cur.getString(0),kind=cur.getString(1);long ts=cur.getLong(2);
+                String clear=open(cur.getString(3));backupRow(writer,id,kind,ts,clear);count++;
+                checkBytes+=clear.length();
+                if(checkBytes>=1024*1024||count%128==0){Backup.checkSpace(ctx.getCacheDir());checkBytes=0;}
+            }
+        }
+        // v0.2.x did not have an events-table dashboard cache. Recover the best
+        // older day summary as a local derived record, but never export the queue,
+        // upload status, signal traffic, credentials or handshake envelopes.
+        List<String> days=new ArrayList<>();
+        try(Cursor cur=db.rawQuery("SELECT DISTINCT day FROM outbox WHERE kind IN ('daily','snapshot') AND NOT EXISTS (SELECT 1 FROM events WHERE id='dashboard-'||outbox.day)",null)){
+            while(cur.moveToNext()){String day=cur.getString(0);if(day!=null&&day.matches("20[0-9]{2}-[0-9]{2}-[0-9]{2}"))days.add(day);}
+        }
+        for(String date:days){
+            long day=java.time.LocalDate.parse(date).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+            JSONObject report=dashboard(day);
+            if(report!=null){backupRow(writer,"dashboard-"+date,"dashboard",report.optLong("period_end_ms"),report.toString());count++;}
+        }
+        return count;
+    }
+    synchronized Backup.Result restoreBackup(BackupFormat.Reader reader)throws Exception{
+        SQLiteDatabase db=getWritableDatabase();long inserted=0,duplicates=0,checkBytes=0;
+        // Any failed authentication, malformed JSON, unsupported record, truncated
+        // file, full disk or SQL error aborts the entire transaction. Existing IDs
+        // (including newer cached reports) are never overwritten.
+        Backup.checkSpace(ctx.getFilesDir());db.beginTransactionNonExclusive();
+        try{
+            BackupFormat.Record record;
+            while((record=reader.next())!=null){
+                try{
+                    String clear=new String(record.payload,StandardCharsets.UTF_8);
+                    validateBackupData(record.id,record.kind,record.ts,clear);
+                    boolean exists;
+                    try(Cursor cur=db.rawQuery("SELECT 1 FROM events WHERE id=?",new String[]{record.id})){exists=cur.moveToFirst();}
+                    if(exists)duplicates++;
+                    else{
+                        ContentValues v=new ContentValues();v.put("id",record.id);v.put("kind",record.kind);
+                        v.put("ts",record.ts);v.put("payload",seal(clear));db.insertOrThrow("events",null,v);inserted++;
+                    }
+                    checkBytes+=record.payload.length;
+                    if(checkBytes>=1024*1024||(inserted+duplicates)%128==0){Backup.checkSpace(ctx.getFilesDir());checkBytes=0;}
+                }finally{record.clear();}
+            }
+            if(!reader.complete()||reader.count()!=inserted+duplicates)throw new java.io.IOException("Backup verification did not complete.");
+            Backup.checkSpace(ctx.getFilesDir());db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+        pref(ctx).edit().putLong("local_count_cache",count()).putLong("dashboard_updated_ms",System.currentTimeMillis()).apply();
+        return new Backup.Result(inserted+duplicates,inserted,duplicates);
+    }
+
     static final class Pending{final String id,kind,payload;Pending(String i,String k,String p){id=i;kind=k;payload=p;}}
     synchronized List<Pending> next(){List<Pending> a=new ArrayList<>();try(Cursor c=getReadableDatabase().query("outbox",new String[]{"id","kind","payload"},"acked=0",null,null,null,"CASE WHEN kind='signal' THEN 0 ELSE 1 END, created ASC","10")){while(c.moveToNext())a.add(new Pending(c.getString(0),c.getString(1),open(c.getString(2))));}catch(Exception e){pref(ctx).edit().putString("last_error","outbox:"+e.getClass().getSimpleName()).apply();}return a;}
     synchronized void ack(String id){getWritableDatabase().execSQL("UPDATE outbox SET acked=1,attempts=attempts+1 WHERE id=?",new Object[]{id});}

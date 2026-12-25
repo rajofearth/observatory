@@ -1,0 +1,5 @@
+.env
+.env.*
+*.token
+checkpoint.local.json
+node_modules/
