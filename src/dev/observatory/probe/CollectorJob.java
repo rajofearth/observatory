@@ -1,0 +1,26 @@
+package dev.observatory.probe;
+import android.app.job.*;
+import android.content.*;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.*;
+
+public final class CollectorJob extends JobService {
+ static final int PERIODIC=711, SEND=712, SIGNAL=713;
+ private static final ExecutorService WORK=Executors.newSingleThreadExecutor();
+ private static final Object SIGNAL_LOCK=new Object();
+ static final long QUIET=180000, MAX_HOLD=900000, COOLDOWN=1800000;
+ static void schedule(Context c){JobScheduler js=c.getSystemService(JobScheduler.class);try{if(js.getPendingJob(PERIODIC)!=null)return;js.schedule(new JobInfo.Builder(PERIODIC,new ComponentName(c,CollectorJob.class)).setPeriodic(15*60000L).setPersisted(true).build());}catch(Exception ex){Store.get(c).diagnostic("periodic_schedule",ex.getClass().getSimpleName());}}
+ static void now(Context c){try{c.getSystemService(JobScheduler.class).schedule(new JobInfo.Builder(SEND,new ComponentName(c,CollectorJob.class)).setMinimumLatency(0).setOverrideDeadline(10000).setPersisted(true).build());}catch(Exception e){Store.get(c).diagnostic("sync_schedule",e.getClass().getSimpleName());}}
+ static void stop(Context c){JobScheduler s=c.getSystemService(JobScheduler.class);s.cancel(PERIODIC);s.cancel(SEND);s.cancel(SIGNAL);}
+ static long due(long first,long last,long prior){return BatchPolicy.due(first,last,prior);}
+ static void signal(Context c,long now){synchronized(SIGNAL_LOCK){SharedPreferences p=Store.pref(c);long first=p.getLong("signal_first_ms",0);p.edit().putLong("signal_first_ms",first==0?now:first).putLong("signal_last_ms",now).putLong("signal_count",p.getLong("signal_count",0)+1).commit();scheduleSignal(c);}}
+ static void scheduleSignal(Context c){SharedPreferences p=Store.pref(c);long first=p.getLong("signal_first_ms",0);if(first==0)return;long target=due(first,p.getLong("signal_last_ms",first),p.getLong("last_signal_queued_ms",0));try{c.getSystemService(JobScheduler.class).schedule(new JobInfo.Builder(SIGNAL,new ComponentName(c,CollectorJob.class)).setMinimumLatency(Math.max(0,target-System.currentTimeMillis())).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build());}catch(Exception ignored){}}
+ static void queueSignal(Context c){synchronized(SIGNAL_LOCK){SharedPreferences p=Store.pref(c);long first=p.getLong("signal_first_ms",0),last=p.getLong("signal_last_ms",0),now=System.currentTimeMillis(),prior=p.getLong("last_signal_queued_ms",0);if(first==0)return;if(now<due(first,last,prior)){scheduleSignal(c);return;}String id="signal-"+first;Store s=Store.get(c);s.enqueue("signal",Store.day(now),id,Store.obj("first_callback_ms",first,"last_callback_ms",last,"callback_count",p.getLong("signal_count",0),"signal_type","whatsapp_activity"));if(s.queued(id))p.edit().remove("signal_first_ms").remove("signal_last_ms").remove("signal_count").putLong("last_signal_queued_ms",now).commit();}}
+ static void reports(Context c,boolean snapshot){Store s=Store.get(c);SharedPreferences p=Store.pref(c);long now=System.currentTimeMillis(),today=Store.startOfDay(now);long day=p.getLong("next_daily_start_ms",p.getLong("collection_start_day_ms",today));int n=0;while(day<today&&n<3&&now>=today+900000L){long end=Store.plusDays(day,1);String date=Store.day(day),id="daily-"+date;s.enqueue("daily",date,id,Daily.report(c,day,end));if(!s.queued(id))break;Calendar cal=Calendar.getInstance();cal.setTimeInMillis(day);if(cal.get(Calendar.DAY_OF_WEEK)==Calendar.SUNDAY){String wid="weekly-"+date;s.enqueue("weekly",date,wid,Daily.weekly(c,Store.plusDays(day,-6),end));if(!s.queued(wid))break;}day=end;p.edit().putLong("next_daily_start_ms",day).commit();n++;}Calendar clock=Calendar.getInstance();clock.setTimeInMillis(now);String currentDate=Store.day(now);
+ if(clock.get(Calendar.HOUR_OF_DAY)>=21){String preview="daily-preview-"+currentDate;if(!s.queued(preview)){org.json.JSONObject previewData=Daily.report(c,today,now);Store.put(previewData,"partial",true);s.enqueue("daily",currentDate,preview,previewData);}if(clock.get(Calendar.DAY_OF_WEEK)==Calendar.SUNDAY){String weeklyPreview="weekly-preview-"+currentDate;if(!s.queued(weeklyPreview)){org.json.JSONObject wk=Daily.weekly(c,Store.plusDays(today,-6),now);Store.put(wk,"partial",true);s.enqueue("weekly",currentDate,weeklyPreview,wk);}}}
+ if(snapshot){String id="snapshot-"+now;s.enqueue("snapshot",currentDate,id,Daily.report(c,today,now));}}
+ static void runNow(Context c,boolean snapshot,Runnable completed){WORK.submit(()->{try{if(Store.active(c)){Collector.run(c);queueSignal(c);reports(c,snapshot);Sync.flush(c);}}catch(Exception e){Store.get(c).diagnostic("collector_failure",e.getClass().getSimpleName());}finally{Store s=Store.get(c);Store.pref(c).edit().putLong("local_count_cache",s.count()).putLong("pending_cache",s.pending()).putLong("failed_cache",s.failed()).apply();if(completed!=null)completed.run();}});}
+ @Override public boolean onStartJob(JobParameters p){if(!Store.active(this))return false;Context c=getApplicationContext();if(p.getJobId()==SIGNAL){WORK.submit(()->{try{queueSignal(c);Sync.flush(c);}finally{jobFinished(p,false);}});}else runNow(c,p.getJobId()==SEND,()->jobFinished(p,false));return true;}
+ @Override public boolean onStopJob(JobParameters p){return Store.active(this);}
+}

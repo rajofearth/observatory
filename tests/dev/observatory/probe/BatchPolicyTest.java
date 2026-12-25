@@ -1,0 +1,2 @@
+package dev.observatory.probe;
+public final class BatchPolicyTest{public static void main(String[] args){long first=10000000;assert BatchPolicy.due(first,first,0)==first+180000;assert BatchPolicy.due(first,first+120000,0)==first+300000;assert BatchPolicy.due(first,first+1500000,0)==first+900000;assert BatchPolicy.due(first,first,first-1000)==first+1799000;System.out.println("4 burst/deadline/cooldown tests passed");}}

@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {authorized,safeData,validDate,pathFor} from './common.js';
+const testToken='dev-test-00000000000000000000000000000000';
+process.env.OBS_WRITE_SHA256=createHash('sha256').update(testToken).digest('hex');
+process.env.OBS_READ_SHA256=createHash('sha256').update('another-test-read-token0000000000000000000').digest('hex');
+assert.equal(authorized({headers:{authorization:'Bearer '+testToken}},'write'),true);
+assert.equal(authorized({headers:{authorization:'Bearer '+testToken}},'read'),false);
+assert.equal(authorized({headers:{}},'write'),false);
+assert.equal(safeData({motion:{steps_observed:32},calls:{caller_label:'Contact'}}),true);
+assert.equal(safeData({gps:{latitude:1}}),false);
+assert.equal(safeData({notification_text:'private'}),false);
+assert.equal(safeData({phone_number:'1234567'}),false);
+assert.equal(validDate('2026-12-25'),true);
+assert.equal(validDate('2026-02-31'),false);
+assert.equal(pathFor('signal','2026-12-25'),'observatory/signal/latest.json');
+console.log('10 backend contract checks passed');

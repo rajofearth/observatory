@@ -1,24 +1,26 @@
 package dev.observatory.probe;
-import android.content.SharedPreferences;
-import android.service.notification.NotificationListenerService;
-import android.service.notification.StatusBarNotification;
-
-/** Probe only: does not inspect extras, contents, sender, title, or any non-WhatsApp notification. */
+import android.service.notification.*;
+import android.content.*;
+import android.media.session.*;
+import android.os.*;
+import java.util.*;
+/** Receives only metadata; never notification title/body/extras. */
 public final class SignalListener extends NotificationListenerService {
-    static final String PREFS = "probe_state";
-    static volatile boolean connected = false;
-    private SharedPreferences prefs() { return getSharedPreferences(PREFS, MODE_PRIVATE); }
-    @Override public void onListenerConnected() { connected = true; prefs().edit().putLong("listener_connected_ms", System.currentTimeMillis()).apply(); }
-    @Override public void onListenerDisconnected() { connected = false; prefs().edit().putLong("listener_disconnected_ms", System.currentTimeMillis()).apply(); }
-    @Override public void onNotificationPosted(StatusBarNotification n) {
-        if (n == null) return;
-        String pkg=n.getPackageName();
-        if (!ProbePolicy.isWhatsApp(pkg)) return;
-        // Android can update one notification repeatedly; count callback events, not presumed messages.
-        if (!prefs().getBoolean("signal_test_active", false)) return;
-        long now = System.currentTimeMillis(), end = prefs().getLong("signal_test_end_ms", 0);
-        if (!ProbePolicy.isActiveSignal(pkg,true,now,end)) { prefs().edit().putBoolean("signal_test_active", false).apply(); return; }
-        prefs().edit().putLong("signal_callbacks", prefs().getLong("signal_callbacks", 0) + 1)
-                .putLong("signal_last_ms", now).apply();
-    }
+ static volatile boolean connected=false;
+ private static volatile SignalListener instance;
+ static void activate(){SignalListener i=instance;if(i!=null)i.handler.post(()->{if(i.manager==null)i.startMedia();});}
+ static void deactivate(){SignalListener i=instance;if(i!=null)i.handler.post(i::endMedia);}
+ static void checkpoint(){SignalListener i=instance;if(i==null)return;java.util.concurrent.CountDownLatch latch=new java.util.concurrent.CountDownLatch(1);i.handler.post(()->{try{for(Track t:i.sessions.values()){if(t.start>0){t.finish();t.start=System.currentTimeMillis();}}}finally{latch.countDown();}});try{latch.await(2,java.util.concurrent.TimeUnit.SECONDS);}catch(InterruptedException ignored){Thread.currentThread().interrupt();}}
+ private MediaSessionManager manager;
+ private final Map<MediaSession.Token,Track> sessions=new HashMap<>();
+ private final Handler handler=new Handler(Looper.getMainLooper());
+ private final MediaSessionManager.OnActiveSessionsChangedListener change=controllers->syncSessions(controllers);
+ @Override public void onListenerConnected(){connected=true;instance=this;Store.get(this).diagnostic("notification_listener_connected",true);if(Store.active(this))startMedia();}
+ @Override public void onListenerDisconnected(){connected=false;instance=null;endMedia();Store.get(this).diagnostic("notification_listener_disconnected",true);}
+ @Override public void onDestroy(){endMedia();connected=false;instance=null;super.onDestroy();}
+ @Override public void onNotificationPosted(StatusBarNotification n){if(n==null||!Store.active(this))return;String pkg=n.getPackageName();if(!Privacy.allowed(this,pkg))return;long now=System.currentTimeMillis();if(n.isOngoing())return;String id="notif-"+Store.hash(pkg+"/"+n.getKey()+"/"+n.getPostTime());Store.get(this).addAsync("notification",now,id,Store.obj("package",pkg,"label",Privacy.label(this,pkg),"posted_ms",n.getPostTime()));if("com.whatsapp".equals(pkg))CollectorJob.signal(this,now);if(manager==null)startMedia();}
+ private void startMedia(){try{manager=getSystemService(MediaSessionManager.class);ComponentName cn=new ComponentName(this,SignalListener.class);manager.addOnActiveSessionsChangedListener(change,cn,handler);syncSessions(manager.getActiveSessions(cn));}catch(Exception e){manager=null;Store.get(this).diagnostic("media_unavailable",e.getClass().getSimpleName());}}
+ private void syncSessions(List<MediaController> controllers){if(!Store.active(this)){endMedia();return;}Set<MediaSession.Token> alive=new HashSet<>();if(controllers!=null)for(MediaController controller:controllers){MediaSession.Token token=controller.getSessionToken();alive.add(token);if(!sessions.containsKey(token)){Track t=new Track(controller);sessions.put(token,t);controller.registerCallback(t,handler);t.onPlaybackStateChanged(controller.getPlaybackState());}}for(MediaSession.Token k:new ArrayList<>(sessions.keySet()))if(!alive.contains(k)){Track t=sessions.remove(k);t.finish();t.controller.unregisterCallback(t);}}
+ private void endMedia(){if(manager!=null){try{manager.removeOnActiveSessionsChangedListener(change);}catch(Exception ignored){}manager=null;}for(Track t:sessions.values()){t.finish();try{t.controller.unregisterCallback(t);}catch(Exception ignored){}}sessions.clear();}
+ private final class Track extends MediaController.Callback {final MediaController controller;long start=0;Track(MediaController c){controller=c;}@Override public void onPlaybackStateChanged(PlaybackState p){boolean playing=p!=null&&p.getState()==PlaybackState.STATE_PLAYING&&Store.active(SignalListener.this);if(playing&&start==0)start=System.currentTimeMillis();else if(!playing)finish();}void finish(){if(start>0){long end=System.currentTimeMillis();if(end>start)Store.get(SignalListener.this).add("playback",end,Store.obj("package",controller.getPackageName(),"label",Privacy.label(SignalListener.this,controller.getPackageName()),"start_ms",start,"end_ms",end));start=0;}}}
 }
