@@ -154,3 +154,25 @@ test('production subprocess starts and refuses private read with missing token w
  const exit=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});assert.equal(exit,0);assert.equal(stderr,'');
  const lines=stdout.trim().split('\n').map(JSON.parse);assert.equal(lines.length,2);assert.equal(lines[1].result.isError,true);assert.ok(lines[1].result.content[0].text.includes('OBSERVATORY_READ_TOKEN'));
 });
+test('limited transport reports retain omission metadata and original counts in both views',async()=>{
+ const data=structuredClone(summary);
+ data.usage.apps=data.usage.apps.slice(0,5);
+ data.battery.samples=data.battery.samples.slice(-1);
+ data.transport_projection={limited:true,reason:'report_size_limit',limit_bytes:250000,full_detail:'retained_on_device',
+   omitted_list_detail:{'usage.apps':{original_count:13,included_count:5,selection:'existing_order_prefix'},'battery.samples':{original_count:2,included_count:1,selection:'most_recent'}}};
+ const {reader}=makeReader({daily:fixture('daily',{data})});
+ const result=await reader.read('daily',{date:DATE});
+ assert.equal(result.partial,false);
+ assert.equal(result.data.usage.apps_total,13);
+ assert.equal(result.data.usage.apps_received,5);
+ assert.equal(result.data.battery.sample_count,2);
+ assert.equal(result.data.battery.sample_detail_received,1);
+ assert.equal(result.data.battery.first_sample,null);
+ assert.equal(result.data.battery.latest_sample.pct,41);
+ assert.deepEqual(result.data.transport_projection,data.transport_projection);
+ const aggregate=await reader.read('daily',{date:DATE,mode:'aggregate'});
+ assert.equal(aggregate.data.usage.apps.length,5);
+ assert.deepEqual(aggregate.data.transport_projection,data.transport_projection);
+ data.transport_projection.omitted_list_detail['battery.samples'].included_count=0;
+ await assert.rejects(makeReader({daily:fixture('daily',{data})}).reader.read('daily',{date:DATE}),/Inconsistent report projection/);
+});
