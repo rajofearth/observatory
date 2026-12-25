@@ -213,7 +213,37 @@ final class Store extends SQLiteOpenHelper {
     }
 
     static final class Pending{final String id,kind,payload;Pending(String i,String k,String p){id=i;kind=k;payload=p;}}
-    synchronized List<Pending> next(){List<Pending> a=new ArrayList<>();try(Cursor c=getReadableDatabase().query("outbox",new String[]{"id","kind","payload"},"acked=0",null,null,null,"CASE WHEN kind='signal' THEN 0 ELSE 1 END, created ASC","10")){while(c.moveToNext())a.add(new Pending(c.getString(0),c.getString(1),open(c.getString(2))));}catch(Exception e){pref(ctx).edit().putString("last_error","outbox:"+e.getClass().getSimpleName()).apply();}return a;}
+    synchronized List<Pending> next(){
+        List<Pending> ready=new ArrayList<>();List<String> quarantine=new ArrayList<>();
+        // The encrypted row stays intact. Do not classify key acquisition/legacy provider
+        // errors as corrupt; only confirmed software-key authentication/format failures.
+        try(Cursor c=getReadableDatabase().query("outbox",new String[]{"id","kind","day","payload"},"acked=0",null,null,null,"CASE WHEN kind='signal' THEN 0 ELSE 1 END, created ASC,id ASC","32")){
+            while(ready.size()<10&&c.moveToNext()){
+                String id=c.getString(0),kind=c.getString(1),day=c.getString(2),sealed=c.getString(3);boolean software=sealed.startsWith("v2.");
+                SecretKey decryptKey;
+                try{decryptKey=software?dataKey():key();}catch(Exception unavailable){pref(ctx).edit().putString("last_error","outbox_key_unavailable").apply();break;}
+                String clear;
+                try{
+                    String ciphertext=software?sealed.substring(3):sealed;
+                    if(software&&ciphertext.indexOf('.')<0){quarantine.add(id);continue;}
+                    clear=decrypt(ciphertext,decryptKey);
+                }catch(Exception failure){
+                    if(OutboxRecovery.permanentCipherFailure(software,failure))quarantine.add(id);
+                    else pref(ctx).edit().putString("last_error","outbox_decrypt_pending:"+failure.getClass().getSimpleName()).apply();
+                    continue;
+                }
+                try{
+                    JSONObject row=new JSONObject(clear);
+                    if(!OutboxRecovery.validEnvelopeIdentity(id,kind,day,row.optInt("schema"),row.optString("id"),row.optString("kind"),row.optString("date"),row.optJSONObject("data")!=null)){quarantine.add(id);continue;}
+                    ready.add(new Pending(id,kind,clear));
+                }catch(JSONException malformed){quarantine.add(id);}
+            }
+        }catch(Exception e){pref(ctx).edit().putString("last_error","outbox:"+e.getClass().getSimpleName()).apply();}
+        // Outside cursor iteration, mark failed (already shown in retained-report count).
+        for(String id:quarantine)try{reject(id);}catch(Exception ignored){}
+        if(!quarantine.isEmpty())pref(ctx).edit().putString("last_sync_status","Unreadable report retained locally").apply();
+        return ready;
+    }
     synchronized void ack(String id){getWritableDatabase().execSQL("UPDATE outbox SET acked=1,attempts=attempts+1 WHERE id=?",new Object[]{id});}
     synchronized void attempt(String id){getWritableDatabase().execSQL("UPDATE outbox SET attempts=attempts+1 WHERE id=?",new Object[]{id});}
     synchronized void configToken(String token)throws Exception{pref(ctx).edit().putString("write_token_sealed",seal(token)).commit();}
