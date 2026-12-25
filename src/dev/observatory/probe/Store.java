@@ -30,6 +30,11 @@ final class Store extends SQLiteOpenHelper {
     static boolean active(Context c){return pref(c).getBoolean("active",false);}
     static long generation(Context c){return pref(c).getLong("capture_generation",0);}
     static boolean capturing(Context c,long gen){return active(c)&&generation(c)==gen;}
+    private static final CaptureEpoch CAPTURE=new CaptureEpoch();
+    static void endCapture(long gen,long now){CAPTURE.end(gen,now);}
+    static long captureCutoff(Context c,long gen,long now){return CAPTURE.cutoff(gen,generation(c),active(c),now);}
+    static boolean capturedBeforeEnd(Context c,long gen,long timestamp){return timestamp<=captureCutoff(c,gen,timestamp);}
+
     static long resumeFloor(Context c){return pref(c).getLong("resume_floor_ms",0);}
 
     @Override public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE events(id TEXT PRIMARY KEY,kind TEXT NOT NULL,ts INTEGER NOT NULL,payload TEXT NOT NULL)");d.execSQL("CREATE INDEX event_kind_time ON events(kind,ts)");d.execSQL("CREATE TABLE outbox(id TEXT PRIMARY KEY,kind TEXT NOT NULL,day TEXT NOT NULL,payload TEXT NOT NULL,created INTEGER NOT NULL,acked INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0)");}
@@ -44,8 +49,9 @@ final class Store extends SQLiteOpenHelper {
     static void put(JSONObject o,String k,Object v){try{o.put(k,v==null?JSONObject.NULL:v);}catch(JSONException ignored){}}
     static JSONObject obj(Object... pairs){JSONObject o=new JSONObject();for(int i=0;i+1<pairs.length;i+=2)put(o,(String)pairs[i],pairs[i+1]);return o;}
     static String hash(String s){try{byte[] a=MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));char[] x=new char[a.length*2];final char[] hex="0123456789abcdef".toCharArray();for(int i=0;i<a.length;i++){int v=a[i]&255;x[i*2]=hex[v>>>4];x[i*2+1]=hex[v&15];}return new String(x);}catch(Exception e){throw new IllegalStateException(e);}}
-    void addAsync(String kind,long ts,JSONObject data){long gen=generation(ctx);EVENTS.submit(()->{if(capturing(ctx,gen)||"diagnostic".equals(kind)||"collection_state".equals(kind))add(kind,ts,data);});}
-    void addAsync(String kind,long ts,String id,JSONObject data){long gen=generation(ctx);EVENTS.submit(()->{if(capturing(ctx,gen))add(kind,ts,id,data);});}
+    void addAsync(String kind,long ts,JSONObject data){long gen=generation(ctx);addAsyncCaptured(kind,ts,gen,data);}
+    void addAsyncCaptured(String kind,long ts,long gen,JSONObject data){EVENTS.submit(()->{if(capturedBeforeEnd(ctx,gen,ts)||"diagnostic".equals(kind)||"collection_state".equals(kind))add(kind,ts,data);});}
+    void addAsync(String kind,long ts,String id,JSONObject data){long gen=generation(ctx);EVENTS.submit(()->{if(capturedBeforeEnd(ctx,gen,ts))add(kind,ts,id,data);});}
     synchronized void add(String kind,long ts,JSONObject data){add(kind,ts,UUID.randomUUID().toString(),data);}
     synchronized void add(String kind,long ts,String id,JSONObject data){try{long now=System.currentTimeMillis();if(now-lastFreeCheck>60000){enoughFree=new StatFs(ctx.getFilesDir().getAbsolutePath()).getAvailableBytes()>268435456L;lastFreeCheck=now;}if(!enoughFree&&!"diagnostic".equals(kind)){pref(ctx).edit().putString("last_error","Storage critically low; sampling paused").apply();return;}ContentValues v=new ContentValues();v.put("id",id);v.put("kind",kind);v.put("ts",ts);v.put("payload",seal(data.toString()));getWritableDatabase().insertWithOnConflict("events",null,v,SQLiteDatabase.CONFLICT_IGNORE);}catch(Exception e){pref(ctx).edit().putString("last_error","store:"+e.getClass().getSimpleName()).apply();}}
     static final class Event {final String kind,id;final long ts;final JSONObject data;Event(String k,long t,String i,JSONObject d){kind=k;ts=t;id=i;data=d;}}
