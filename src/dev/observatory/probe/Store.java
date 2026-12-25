@@ -45,7 +45,24 @@ final class Store extends SQLiteOpenHelper {
     synchronized void add(String kind,long ts,JSONObject data){add(kind,ts,UUID.randomUUID().toString(),data);}
     synchronized void add(String kind,long ts,String id,JSONObject data){try{long now=System.currentTimeMillis();if(now-lastFreeCheck>60000){enoughFree=new StatFs(ctx.getFilesDir().getAbsolutePath()).getAvailableBytes()>268435456L;lastFreeCheck=now;}if(!enoughFree&&!"diagnostic".equals(kind)){pref(ctx).edit().putString("last_error","Storage critically low; sampling paused").apply();return;}ContentValues v=new ContentValues();v.put("id",id);v.put("kind",kind);v.put("ts",ts);v.put("payload",seal(data.toString()));getWritableDatabase().insertWithOnConflict("events",null,v,SQLiteDatabase.CONFLICT_IGNORE);}catch(Exception e){pref(ctx).edit().putString("last_error","store:"+e.getClass().getSimpleName()).apply();}}
     static final class Event {final String kind,id;final long ts;final JSONObject data;Event(String k,long t,String i,JSONObject d){kind=k;ts=t;id=i;data=d;}}
-    synchronized boolean addBatch(List<Event> batch){if(batch.isEmpty())return true;SQLiteDatabase db=getWritableDatabase();if(new StatFs(ctx.getFilesDir().getAbsolutePath()).getAvailableBytes()<268435456L){pref(ctx).edit().putString("last_error","Storage critically low; batch deferred").apply();return false;}db.beginTransaction();try{for(Event e:batch){try(Cursor existing=db.rawQuery("SELECT 1 FROM events WHERE id=?",new String[]{e.id})){if(existing.moveToFirst())continue;}ContentValues v=new ContentValues();v.put("id",e.id);v.put("kind",e.kind);v.put("ts",e.ts);v.put("payload",seal(e.data.toString()));db.insertOrThrow("events",null,v);}db.setTransactionSuccessful();return true;}catch(Exception ex){pref(ctx).edit().putString("last_error","batch:"+ex.getClass().getSimpleName()).apply();return false;}finally{db.endTransaction();}}
+    synchronized boolean addBatch(List<Event> batch){
+        if(batch.isEmpty())return true;
+        SQLiteDatabase db=getWritableDatabase();
+        if(new StatFs(ctx.getFilesDir().getAbsolutePath()).getAvailableBytes()<268435456L){pref(ctx).edit().putString("last_error","Storage critically low; batch deferred").apply();return false;}
+        db.beginTransaction();try{
+            Set<String> existing=new HashSet<>();
+            for(int offset=0;offset<batch.size();offset+=300){
+                int n=Math.min(300,batch.size()-offset);
+                String[] args=new String[n];for(int i=0;i<n;i++)args[i]=batch.get(offset+i).id;
+                String placeholders=String.join(",",Collections.nCopies(n,"?"));
+                try(Cursor c=db.rawQuery("SELECT id FROM events WHERE id IN ("+placeholders+")",args)){while(c.moveToNext())existing.add(c.getString(0));}
+            }
+            try(SQLiteStatement insert=db.compileStatement("INSERT INTO events(id,kind,ts,payload) VALUES (?,?,?,?)")){
+                for(Event e:batch){if(!existing.add(e.id))continue;insert.clearBindings();insert.bindString(1,e.id);insert.bindString(2,e.kind);insert.bindLong(3,e.ts);insert.bindString(4,seal(e.data.toString()));insert.executeInsert();}
+            }
+            db.setTransactionSuccessful();return true;
+        }catch(Exception ex){pref(ctx).edit().putString("last_error","batch:"+ex.getClass().getSimpleName()).apply();return false;}finally{db.endTransaction();}
+    }
     synchronized List<JSONObject> read(String kind,long start,long end){List<JSONObject> result=new ArrayList<>();List<String[]> migration=new ArrayList<>();try(Cursor c=getReadableDatabase().query("events",new String[]{"id","ts","payload"},"kind=? AND ts>=? AND ts<?",new String[]{kind,""+start,""+end},null,null,"ts ASC")){while(c.moveToNext()){try{String encrypted=c.getString(2);String clear=open(encrypted);JSONObject x=new JSONObject(clear);put(x,"ts",c.getLong(1));result.add(x);if(!encrypted.startsWith("v2.")){try{migration.add(new String[]{c.getString(0),encrypted,seal(clear)});}catch(Exception ignored){}}}catch(Exception e){pref(ctx).edit().putString("last_error","decrypt:"+e.getClass().getSimpleName()).apply();}}}catch(Exception e){pref(ctx).edit().putString("last_error","read:"+e.getClass().getSimpleName()).apply();}if(!migration.isEmpty()){SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{for(String[] row:migration)db.execSQL("UPDATE events SET payload=? WHERE id=? AND payload=?",new Object[]{row[2],row[0],row[1]});db.setTransactionSuccessful();}catch(Exception e){pref(ctx).edit().putString("last_error","legacy_rewrap:"+e.getClass().getSimpleName()).apply();}finally{db.endTransaction();}}return result;}
     synchronized long count(){try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM events",null)){return c.moveToFirst()?c.getLong(0):0;}catch(Exception e){return 0;}}
     synchronized long pending(){try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM outbox WHERE acked=0",null)){return c.moveToFirst()?c.getLong(0):0;}catch(Exception e){return 0;}}
