@@ -8,6 +8,7 @@ import org.json.*;
 public final class CollectorJob extends JobService {
  static final int PERIODIC=711, SEND=712, SIGNAL=713;
  private static final ExecutorService WORK=Executors.newSingleThreadExecutor();
+ private static final java.util.concurrent.atomic.AtomicBoolean RUNNING=new java.util.concurrent.atomic.AtomicBoolean(false);
  private static final Object SIGNAL_LOCK=new Object();
  static final long QUIET=180000, MAX_HOLD=900000, COOLDOWN=1800000;
  static void schedule(Context c){JobScheduler js=c.getSystemService(JobScheduler.class);try{if(js.getPendingJob(PERIODIC)!=null)return;js.schedule(new JobInfo.Builder(PERIODIC,new ComponentName(c,CollectorJob.class)).setPeriodic(15*60000L).setPersisted(true).build());}catch(Exception ex){Store.get(c).diagnostic("periodic_schedule",ex.getClass().getSimpleName());}}
@@ -20,7 +21,17 @@ public final class CollectorJob extends JobService {
  static void reports(Context c,boolean snapshot){Store s=Store.get(c);SharedPreferences p=Store.pref(c);long now=System.currentTimeMillis(),today=Store.startOfDay(now);long day=p.getLong("next_daily_start_ms",p.getLong("collection_start_day_ms",today));int n=0;while(day<today&&n<3&&now>=today+900000L){long end=Store.plusDays(day,1);String date=Store.day(day),id="daily-"+date;s.enqueue("daily",date,id,Daily.report(c,day,end));if(!s.queued(id))break;Calendar cal=Calendar.getInstance();cal.setTimeInMillis(day);if(cal.get(Calendar.DAY_OF_WEEK)==Calendar.SUNDAY){String wid="weekly-"+date;s.enqueue("weekly",date,wid,Daily.weekly(c,Store.plusDays(day,-6),end));if(!s.queued(wid))break;}day=end;p.edit().putLong("next_daily_start_ms",day).commit();n++;}Calendar clock=Calendar.getInstance();clock.setTimeInMillis(now);String currentDate=Store.day(now);
  if(clock.get(Calendar.HOUR_OF_DAY)>=21){String preview="daily-preview-"+currentDate;if(!s.queued(preview)){org.json.JSONObject previewData=Daily.report(c,today,now);Store.put(previewData,"partial",true);s.enqueue("daily",currentDate,preview,previewData);}if(clock.get(Calendar.DAY_OF_WEEK)==Calendar.SUNDAY){String weeklyPreview="weekly-preview-"+currentDate;if(!s.queued(weeklyPreview)){org.json.JSONObject wk=Daily.weekly(c,Store.plusDays(today,-6),now);Store.put(wk,"partial",true);s.enqueue("weekly",currentDate,weeklyPreview,wk);}}}
  if(snapshot){String id="snapshot-"+now;s.enqueue("snapshot",currentDate,id,Daily.report(c,today,now));}}
- static void runNow(Context c,boolean snapshot,Runnable completed){WORK.submit(()->{try{if(Store.active(c)){Collector.run(c);queueSignal(c);reports(c,snapshot);Sync.flush(c);}}catch(Exception e){Store.get(c).diagnostic("collector_failure",e.getClass().getSimpleName());}finally{Store s=Store.get(c);Store.pref(c).edit().putLong("local_count_cache",s.count()).putLong("pending_cache",s.pending()).putLong("failed_cache",s.failed()).apply();if(completed!=null)completed.run();}});}
+ static void runNow(Context c,boolean snapshot,Runnable completed){
+  if(!RUNNING.compareAndSet(false,true)){if(completed!=null)completed.run();return;}
+  WORK.submit(()->{Store s=Store.get(c);try{if(Store.active(c)){
+   SharedPreferences p=Store.pref(c);Collector.progress(c,"Starting collection");
+   // A first authenticated receipt is independent of historical import.
+   if(p.getLong("last_sync_ms",0)==0&&s.token()!=null){long now=System.currentTimeMillis();String id="handshake-"+now;Collector.progress(c,"Confirming private connection");s.enqueue("snapshot",Store.day(now),id,Store.obj("stage","connection_confirmed","device_model",android.os.Build.MODEL,"sdk",android.os.Build.VERSION.SDK_INT,"app_version","0.2.1"));Sync.flush(c);}
+   Collector.run(c);p.edit().putLong("local_count_cache",s.count()).apply();queueSignal(c);Collector.progress(c,"Preparing aggregate report");reports(c,snapshot);p.edit().putLong("pending_cache",s.pending()).apply();Collector.progress(c,"Sending queued reports");Sync.flush(c);Collector.progress(c,"Up to date (local collection complete)");
+   // Old hardware-key encrypted records are fully compatible. Migrate only a few away from the initial critical path.
+   if(!snapshot)s.migrateOldRows(24);
+  }}catch(Exception e){s.diagnostic("collector_failure",e.getClass().getSimpleName());Collector.progress(c,"Collector error: "+e.getClass().getSimpleName());}finally{Store.pref(c).edit().putLong("local_count_cache",s.count()).putLong("pending_cache",s.pending()).putLong("failed_cache",s.failed()).apply();RUNNING.set(false);if(completed!=null)completed.run();}});
+ }
  @Override public boolean onStartJob(JobParameters p){if(!Store.active(this))return false;Context c=getApplicationContext();if(p.getJobId()==SIGNAL){WORK.submit(()->{try{queueSignal(c);Sync.flush(c);}finally{jobFinished(p,false);}});}else runNow(c,p.getJobId()==SEND,()->jobFinished(p,false));return true;}
  @Override public boolean onStopJob(JobParameters p){return Store.active(this);}
 }
