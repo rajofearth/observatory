@@ -22,3 +22,7 @@ Observatory-*-layout-preview.png
 *.bundle
 node_modules/
 private-data/
+
+# Host test caches
+__pycache__/
+*.py[cod]
