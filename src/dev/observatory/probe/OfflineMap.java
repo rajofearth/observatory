@@ -60,8 +60,9 @@ final class OfflineMap {
     static final class Layer {
         final OfflineMapData data;final Projection projection;final RectF coverage;final Rect labelClip=new Rect();final ArrayList<Shape> shapes=new ArrayList<>(),labels=new ArrayList<>();final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         private static final class Shape {
-            final int kind;final Path path;final String label;final float lx,ly;
-            Shape(int k,Path p,String l,float x,float y){kind=k;path=p;label=l;lx=x;ly=y;}
+            final int kind;final Path path;final String label;final float lx,ly;final RectF bounds=new RectF();
+            Shape(int k,Path p,String l,float x,float y){kind=k;path=p;label=l;lx=x;ly=y;p.computeBounds(bounds,true);}
+            boolean visible(Rect clip,float padding){return bounds.right+padding>=clip.left&&bounds.left-padding<=clip.right&&bounds.bottom+padding>=clip.top&&bounds.top-padding<=clip.bottom;}
         }
         Layer(OfflineMapData data,Projection projection,int width,int height){
             this.data=data;this.projection=projection;coverage=new RectF(projection.x(data.west),projection.y(data.north),projection.x(data.east),projection.y(data.south));
@@ -82,12 +83,14 @@ final class OfflineMap {
         }
         void draw(Canvas c,float density,float zoom,boolean dark){
             c.save();c.clipRect(coverage);paint.setStyle(Paint.Style.FILL);paint.setColor(dark?0xff262d2b:0xffedf0eb);c.drawRect(coverage,paint);
+            if(!c.getClipBounds(labelClip)){c.restore();return;}
+            final float overscan=8f*density; // exceeds half-width of all strokes at every supported zoom
             // Vegetation/water areas before waterways and road hierarchy.
-            for(int kind=1;kind>=0;kind--)for(Shape s:shapes)if(s.kind==kind){paint.setColor(kind==0?(dark?0xff344b56:0xffc2dfe6):(dark?0xff394a36:0xffd8e7cf));c.drawPath(s.path,paint);}
+            for(int kind=1;kind>=0;kind--)for(Shape s:shapes)if(s.kind==kind&&s.visible(labelClip,overscan)){paint.setColor(kind==0?(dark?0xff344b56:0xffc2dfe6):(dark?0xff394a36:0xffd8e7cf));c.drawPath(s.path,paint);}
             paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);paint.setStyle(Paint.Style.STROKE);
             float strokeScale=density/(float)Math.sqrt(Math.max(1,zoom));
             for(Shape s:shapes){
-                if(s.kind<2)continue;float width=(s.kind==2?1.3f:s.kind==3?.65f:s.kind==4?1.5f:s.kind==5?2.0f:s.kind==6?3f:4f)*strokeScale;
+                if(s.kind<2||!s.visible(labelClip,overscan))continue;float width=(s.kind==2?1.3f:s.kind==3?.65f:s.kind==4?1.5f:s.kind==5?2.0f:s.kind==6?3f:4f)*strokeScale;
                 if(s.kind>=4){paint.setStrokeWidth(width+1.25f*strokeScale);paint.setColor(dark?0xff3f4945:0xffc8ceca);c.drawPath(s.path,paint);}
                 paint.setStrokeWidth(width);
                 paint.setColor(s.kind==2?(dark?0xff567888:0xffa6cdd9):s.kind==3?(dark?0xff6c796e:0xffa7b3a2):s.kind>=6?(dark?0xff79705a:0xfffbefd5):(dark?0xff56635d:0xffffffff));
@@ -96,7 +99,7 @@ final class OfflineMap {
             // A few named public landmarks/major roads, deduplicated and spatially separated.
             paint.setStyle(Paint.Style.FILL);paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(9.5f*density/zoom);
             paint.setColor(dark?0xffc0cac0:0xff5f6c60);
-            if(c.getClipBounds(labelClip))for(Shape label:labels){float half=paint.measureText(label.label)/2f;if(label.lx-half<labelClip.left||label.lx+half>labelClip.right||label.ly-paint.getTextSize()<labelClip.top||label.ly+paint.getTextSize()/3>labelClip.bottom)continue;c.drawText(label.label,label.lx,label.ly,paint);}
+            for(Shape label:labels){float half=paint.measureText(label.label)/2f;if(label.lx-half<labelClip.left||label.lx+half>labelClip.right||label.ly-paint.getTextSize()<labelClip.top||label.ly+paint.getTextSize()/3>labelClip.bottom)continue;c.drawText(label.label,label.lx,label.ly,paint);}
             paint.setTextAlign(Paint.Align.LEFT);c.restore();
         }
     }
