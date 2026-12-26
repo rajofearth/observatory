@@ -75,6 +75,27 @@ final class Store extends SQLiteOpenHelper {
     }
     /** A strict local UI read distinguishes absent data from a storage/decryption failure.
      * The message is intentionally generic; private payloads/keys never become error text. */
+    /** Scoped collector report quality ledger; not persisted as raw exceptions. */
+    static final class ReadAudit implements AutoCloseable {
+        private final ReadAudit previous;
+        private final Set<String> sources=new TreeSet<>();
+        private int failures;
+        private ReadAudit(){previous=READ_AUDIT.get();READ_AUDIT.set(this);}
+        void failed(String source){sources.add(source);failures++;}
+        void annotate(JSONObject report){
+            if(failures==0)return;
+            JSONObject coverage=report.optJSONObject("coverage");
+            if(coverage==null){coverage=new JSONObject();put(report,"coverage",coverage);}
+            JSONArray unreadable=new JSONArray();for(String source:sources)unreadable.put(source);
+            put(coverage,"local_read_incomplete",true);put(coverage,"local_unreadable_sources",unreadable);
+            put(coverage,"local_read_failure_count",failures);
+            put(coverage,"local_read_note","Some stored data could not be read. Affected totals and lists may be incomplete.");
+        }
+        @Override public void close(){if(previous==null)READ_AUDIT.remove();else READ_AUDIT.set(previous);}
+    }
+    private static final ThreadLocal<ReadAudit> READ_AUDIT=new ThreadLocal<>();
+    static ReadAudit auditReads(){return new ReadAudit();}
+    private static void auditFailure(String source){ReadAudit a=READ_AUDIT.get();if(a!=null)a.failed(source);}
     static final class LocalReadException extends java.io.IOException {
         private static final long serialVersionUID=1L;
         LocalReadException(){super("Saved data could not be read.");}
@@ -85,13 +106,13 @@ final class Store extends SQLiteOpenHelper {
         StringBuilder key=new StringBuilder();
         try(Cursor c=getReadableDatabase().query("events",new String[]{"id","ts"},"kind=? AND ts>=? AND ts<?",new String[]{"inventory",""+start,""+end},null,null,"ts DESC,id DESC","2")){
             while(c.moveToNext())key.append(c.getString(0)).append('@').append(c.getLong(1)).append(';');
-        }catch(Exception e){return null;}
+        }catch(Exception e){auditFailure("inventory");return null;}
         return key.toString();
     }
     List<JSONObject> latest(String kind,long start,long end,int max){checkReadBound(max);try{return readBound(kind,start,end,max,false);}catch(LocalReadException impossible){return Collections.emptyList();}}
     List<JSONObject> latestStrict(String kind,long start,long end,int max)throws LocalReadException{checkReadBound(max);return readBound(kind,start,end,max,true);}
     private static void checkReadBound(int max){if(max<1||max>1000)throw new IllegalArgumentException("invalid read bound");}
-    private synchronized List<JSONObject> readBound(String kind,long start,long end,int max,boolean strict)throws LocalReadException{List<JSONObject> result=new ArrayList<>();List<String[]> migration=new ArrayList<>();try(Cursor c=getReadableDatabase().query("events",new String[]{"id","ts","payload"},"kind=? AND ts>=? AND ts<?",new String[]{kind,""+start,""+end},null,null,max>0?"ts DESC,id DESC":"ts ASC,id ASC",max>0?String.valueOf(max):null)){while(c.moveToNext()){try{String encrypted=c.getString(2);String clear=open(encrypted);JSONObject x=new JSONObject(clear);put(x,"ts",c.getLong(1));result.add(x);if(!strict&&!encrypted.startsWith("v2.")&&migration.size()<24){try{migration.add(new String[]{c.getString(0),encrypted,seal(clear)});}catch(Exception ignored){}}}catch(Exception e){pref(ctx).edit().putString("last_error","decrypt:"+e.getClass().getSimpleName()).apply();if(strict)throw new LocalReadException();}}}catch(LocalReadException e){throw e;}catch(Exception e){pref(ctx).edit().putString("last_error","read:"+e.getClass().getSimpleName()).apply();if(strict)throw new LocalReadException();}if(!migration.isEmpty()){SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{for(String[] row:migration)db.execSQL("UPDATE events SET payload=? WHERE id=? AND payload=?",new Object[]{row[2],row[0],row[1]});db.setTransactionSuccessful();}catch(Exception e){pref(ctx).edit().putString("last_error","legacy_rewrap:"+e.getClass().getSimpleName()).apply();}finally{db.endTransaction();}}if(max>0)Collections.reverse(result);return result;}
+    private synchronized List<JSONObject> readBound(String kind,long start,long end,int max,boolean strict)throws LocalReadException{List<JSONObject> result=new ArrayList<>();List<String[]> migration=new ArrayList<>();try(Cursor c=getReadableDatabase().query("events",new String[]{"id","ts","payload"},"kind=? AND ts>=? AND ts<?",new String[]{kind,""+start,""+end},null,null,max>0?"ts DESC,id DESC":"ts ASC,id ASC",max>0?String.valueOf(max):null)){while(c.moveToNext()){try{String encrypted=c.getString(2);String clear=open(encrypted);JSONObject x=new JSONObject(clear);put(x,"ts",c.getLong(1));result.add(x);if(!strict&&!encrypted.startsWith("v2.")&&migration.size()<24){try{migration.add(new String[]{c.getString(0),encrypted,seal(clear)});}catch(Exception ignored){}}}catch(Exception e){pref(ctx).edit().putString("last_error","decrypt:"+e.getClass().getSimpleName()).apply();auditFailure(kind);if(strict)throw new LocalReadException();}}}catch(LocalReadException e){throw e;}catch(Exception e){pref(ctx).edit().putString("last_error","read:"+e.getClass().getSimpleName()).apply();auditFailure(kind);if(strict)throw new LocalReadException();}if(!migration.isEmpty()){SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{for(String[] row:migration)db.execSQL("UPDATE events SET payload=? WHERE id=? AND payload=?",new Object[]{row[2],row[0],row[1]});db.setTransactionSuccessful();}catch(Exception e){pref(ctx).edit().putString("last_error","legacy_rewrap:"+e.getClass().getSimpleName()).apply();}finally{db.endTransaction();}}if(max>0)Collections.reverse(result);return result;}
     /** Coverage metadata needs timestamps/counts only, never encrypted payloads. */
     static final class RangeStats {
         final long count,first,last;
@@ -100,7 +121,7 @@ final class Store extends SQLiteOpenHelper {
     synchronized RangeStats stats(String kind,long start,long end){
         try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*),MIN(ts),MAX(ts) FROM events WHERE kind=? AND ts>=? AND ts<?",new String[]{kind,""+start,""+end})){
             if(c.moveToFirst())return new RangeStats(c.getLong(0),c.isNull(1)?0:c.getLong(1),c.isNull(2)?0:c.getLong(2));
-        }catch(Exception e){pref(ctx).edit().putString("last_error","stats:"+e.getClass().getSimpleName()).apply();}
+        }catch(Exception e){pref(ctx).edit().putString("last_error","stats:"+e.getClass().getSimpleName()).apply();auditFailure(kind);}
         return new RangeStats(0,0,0);
     }
     synchronized long count(){try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM events",null)){return c.moveToFirst()?c.getLong(0):0;}catch(Exception e){return 0;}}
@@ -154,6 +175,7 @@ final class Store extends SQLiteOpenHelper {
                 }catch(Exception e){unreadable=true;pref(ctx).edit().putString("last_error","dashboard_history:"+e.getClass().getSimpleName()).apply();}
             }
         }catch(Exception e){unreadable=true;pref(ctx).edit().putString("last_error","dashboard_history:"+e.getClass().getSimpleName()).apply();}
+        if(unreadable)auditFailure("dashboard");
         if(strict&&best==null&&unreadable)throw new LocalReadException();
         return best;
     }
