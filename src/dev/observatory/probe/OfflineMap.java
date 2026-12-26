@@ -58,25 +58,20 @@ final class OfflineMap {
     }
     /** Cached native paths; no allocations per pan or zoom frame. */
     static final class Layer {
-        final OfflineMapData data;final Projection projection;final RectF coverage;final Rect labelClip=new Rect();final ArrayList<Shape> shapes=new ArrayList<>(),labels=new ArrayList<>();final Path[] linePaths=new Path[8];final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final OfflineMapData data;final Projection projection;final RectF coverage;final Rect labelClip=new Rect();final ArrayList<Shape> shapes=new ArrayList<>(),labels=new ArrayList<>();final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         private static final class Shape {
             final int kind;final Path path;final String label;final float lx,ly;
             Shape(int k,Path p,String l,float x,float y){kind=k;path=p;label=l;lx=x;ly=y;}
         }
         Layer(OfflineMapData data,Projection projection,int width,int height){
-            this.data=data;this.projection=projection;for(int kind=2;kind<linePaths.length;kind++)linePaths[kind]=new Path();coverage=new RectF(projection.x(data.west),projection.y(data.north),projection.x(data.east),projection.y(data.south));
+            this.data=data;this.projection=projection;coverage=new RectF(projection.x(data.west),projection.y(data.north),projection.x(data.east),projection.y(data.south));
             double s=projection.centerLat-(height+100)/projection.scale,n=projection.centerLat+(height+100)/projection.scale;
             double w=projection.centerLon-(width+100)/(projection.cos*projection.scale),e=projection.centerLon+(width+100)/(projection.cos*projection.scale);
             for(OfflineMapData.Feature f:data.features){
                 if(!f.intersects(s,w,n,e))continue;
-                double[] coords=f.coordinates;
-                // Lines with the same style can share one path. Keep independent subpaths;
-                // polygons are still filled independently, avoiding winding/overlap artifacts.
-                Path path=f.kind<=1?new Path():linePaths[f.kind];
-                path.moveTo(projection.x(coords[1]),projection.y(coords[0]));
-                for(int i=2;i<coords.length;i+=2)path.lineTo(projection.x(coords[i+1]),projection.y(coords[i]));
-                if(f.kind<=1)path.close();
-                int mid=((coords.length/2)/2)*2;shapes.add(new Shape(f.kind,f.kind<=1?path:null,f.name,projection.x(coords[mid+1]),projection.y(coords[mid])));
+                double[] coords=f.coordinates;Path path=new Path();path.moveTo(projection.x(coords[1]),projection.y(coords[0]));
+                for(int i=2;i<coords.length;i+=2)path.lineTo(projection.x(coords[i+1]),projection.y(coords[i]));if(f.kind<=1)path.close();
+                int mid=((coords.length/2)/2)*2;shapes.add(new Shape(f.kind,path,f.name,projection.x(coords[mid+1]),projection.y(coords[mid])));
             }
             HashSet<String> used=new HashSet<>();
             for(Shape candidate:shapes){
@@ -91,14 +86,12 @@ final class OfflineMap {
             for(int kind=1;kind>=0;kind--)for(Shape s:shapes)if(s.kind==kind){paint.setColor(kind==0?(dark?0xff344b56:0xffc2dfe6):(dark?0xff394a36:0xffd8e7cf));c.drawPath(s.path,paint);}
             paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);paint.setStyle(Paint.Style.STROKE);
             float strokeScale=density/(float)Math.sqrt(Math.max(1,zoom));
-            for(int kind=2;kind<linePaths.length;kind++){
-                Path roads=linePaths[kind];if(roads.isEmpty())continue;
-                float width=(kind==2?1.3f:kind==3?.65f:kind==4?1.5f:kind==5?2.0f:kind==6?3f:4f)*strokeScale;
-                // All casings in a road class precede the fills, so same-class intersections join cleanly.
-                if(kind>=4){paint.setStrokeWidth(width+1.25f*strokeScale);paint.setColor(dark?0xff3f4945:0xffc8ceca);c.drawPath(roads,paint);}
+            for(Shape s:shapes){
+                if(s.kind<2)continue;float width=(s.kind==2?1.3f:s.kind==3?.65f:s.kind==4?1.5f:s.kind==5?2.0f:s.kind==6?3f:4f)*strokeScale;
+                if(s.kind>=4){paint.setStrokeWidth(width+1.25f*strokeScale);paint.setColor(dark?0xff3f4945:0xffc8ceca);c.drawPath(s.path,paint);}
                 paint.setStrokeWidth(width);
-                paint.setColor(kind==2?(dark?0xff567888:0xffa6cdd9):kind==3?(dark?0xff6c796e:0xffa7b3a2):kind>=6?(dark?0xff79705a:0xfffbefd5):(dark?0xff56635d:0xffffffff));
-                c.drawPath(roads,paint);
+                paint.setColor(s.kind==2?(dark?0xff567888:0xffa6cdd9):s.kind==3?(dark?0xff6c796e:0xffa7b3a2):s.kind>=6?(dark?0xff79705a:0xfffbefd5):(dark?0xff56635d:0xffffffff));
+                c.drawPath(s.path,paint);
             }
             // A few named public landmarks/major roads, deduplicated and spatially separated.
             paint.setStyle(Paint.Style.FILL);paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(9.5f*density/zoom);
