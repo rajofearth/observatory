@@ -58,7 +58,7 @@ final class OfflineMap {
     }
     /** Cached native paths; no allocations per pan or zoom frame. */
     static final class Layer {
-        final OfflineMapData data;final Projection projection;final RectF coverage;final ArrayList<Shape> shapes=new ArrayList<>(),labels=new ArrayList<>();final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final OfflineMapData data;final Projection projection;final RectF coverage;final Rect labelClip=new Rect();final ArrayList<Shape> shapes=new ArrayList<>(),labels=new ArrayList<>();final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         private static final class Shape {
             final int kind;final Path path;final String label;final float lx,ly;
             Shape(int k,Path p,String l,float x,float y){kind=k;path=p;label=l;lx=x;ly=y;}
@@ -96,7 +96,7 @@ final class OfflineMap {
             // A few named public landmarks/major roads, deduplicated and spatially separated.
             paint.setStyle(Paint.Style.FILL);paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(9.5f*density/zoom);
             paint.setColor(dark?0xffc0cac0:0xff5f6c60);
-            for(Shape label:labels)c.drawText(label.label,label.lx,label.ly,paint);
+            if(c.getClipBounds(labelClip))for(Shape label:labels){float half=paint.measureText(label.label)/2f;if(label.lx-half<labelClip.left||label.lx+half>labelClip.right||label.ly-paint.getTextSize()<labelClip.top||label.ly+paint.getTextSize()/3>labelClip.bottom)continue;c.drawText(label.label,label.lx,label.ly,paint);}
             paint.setTextAlign(Paint.Align.LEFT);c.restore();
         }
     }
