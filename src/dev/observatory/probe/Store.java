@@ -53,7 +53,20 @@ final class Store extends SQLiteOpenHelper {
     void addAsyncCaptured(String kind,long ts,long gen,JSONObject data){EVENTS.submit(()->{if(capturedBeforeEnd(ctx,gen,ts)||"diagnostic".equals(kind)||"collection_state".equals(kind))add(kind,ts,data);});}
     void addAsync(String kind,long ts,String id,JSONObject data){long gen=generation(ctx);EVENTS.submit(()->{if(capturedBeforeEnd(ctx,gen,ts))add(kind,ts,id,data);});}
     synchronized void add(String kind,long ts,JSONObject data){add(kind,ts,UUID.randomUUID().toString(),data);}
-    synchronized void add(String kind,long ts,String id,JSONObject data){try{long now=System.currentTimeMillis();if(now-lastFreeCheck>60000){enoughFree=new StatFs(ctx.getFilesDir().getAbsolutePath()).getAvailableBytes()>268435456L;lastFreeCheck=now;}if(!enoughFree&&!"diagnostic".equals(kind)){pref(ctx).edit().putString("last_error","Storage critically low; sampling paused").apply();return;}ContentValues v=new ContentValues();v.put("id",id);v.put("kind",kind);v.put("ts",ts);v.put("payload",seal(data.toString()));getWritableDatabase().insertWithOnConflict("events",null,v,SQLiteDatabase.CONFLICT_IGNORE);}catch(Exception e){pref(ctx).edit().putString("last_error","store:"+e.getClass().getSimpleName()).apply();}}
+    synchronized void add(String kind,long ts,String id,JSONObject data){addChecked(kind,ts,id,data,null);}
+    synchronized boolean addCaptured(String kind,long ts,JSONObject data,long gen){return addChecked(kind,ts,UUID.randomUUID().toString(),data,gen);}
+    synchronized boolean addCaptured(String kind,long ts,String id,JSONObject data,long gen){return addChecked(kind,ts,id,data,gen);}
+    private boolean addChecked(String kind,long ts,String id,JSONObject data,Long gen){
+        if(gen!=null&&!capturing(ctx,gen))return false;
+        try{
+            long now=System.currentTimeMillis();
+            if(now-lastFreeCheck>60000){enoughFree=new StatFs(ctx.getFilesDir().getAbsolutePath()).getAvailableBytes()>268435456L;lastFreeCheck=now;}
+            if(!enoughFree&&!"diagnostic".equals(kind)){pref(ctx).edit().putString("last_error","Storage critically low; sampling paused").apply();return false;}
+            ContentValues v=new ContentValues();v.put("id",id);v.put("kind",kind);v.put("ts",ts);v.put("payload",seal(data.toString()));
+            if(gen!=null&&!capturing(ctx,gen))return false;
+            return getWritableDatabase().insertWithOnConflict("events",null,v,SQLiteDatabase.CONFLICT_IGNORE)!=-1;
+        }catch(Exception e){pref(ctx).edit().putString("last_error","store:"+e.getClass().getSimpleName()).apply();return false;}
+    }
     static final class Event {final String kind,id;final long ts;final JSONObject data;Event(String k,long t,String i,JSONObject d){kind=k;ts=t;id=i;data=d;}}
     synchronized boolean addBatch(List<Event> batch){
         if(batch.isEmpty())return true;
