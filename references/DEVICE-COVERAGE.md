@@ -10,7 +10,7 @@ every permission or that its hardware exposes every sensor.
 | Calls | Permitted call-log direction, duration, time, local names/history, pseudonymous summary | Optional Call Log grant. No recording, SMS, or access to other apps' private stores; precise raw metadata stays encrypted on the device. |
 | Network | Mobile and Wi-Fi received/sent bytes, per-UID rankings | Android may group apps under one UID; no packet sniffing, fake live throughput or per-app destination URLs. Usage Access is required. Paused intervals may make a report unavailable. |
 | Battery | Sampled level, temperature, plug/unplug changes, estimated plugged time and equivalent discharge | Equivalent discharge is not hardware battery cycle count, battery health or capacity. Explicit tracking gaps are not connected. |
-| Location / steps | Optional precise local route, scale, segment breaks, altitude/speed fixes, observed counter deltas and distance estimates, movement-classification estimates | Background location permission and visible tracking service required. No external maps or raw route uploads. Sparse/inaccurate fixes, inactive sensors, force-stop and missed steps break coverage. GPS speed/steps cannot reliably distinguish every auto, walk, public transport or vehicle; classify uncertainty rather than invent it. |
+| Location / steps | Optional precise local route, scale, segment breaks, altitude/speed fixes, observed counter deltas and distance estimates, movement-classification estimates | Background location permission and visible tracking service required. Public offline OSM basemap where a locally loaded map region covers the complete track; no map server or raw route uploads. Sparse/inaccurate fixes, inactive sensors, force-stop and missed steps break coverage. GPS speed/steps cannot reliably distinguish every auto, walk, public transport or vehicle; classify uncertainty rather than invent it. |
 | Motion sensors | Short accelerometer / gyro intensity windows, counts | Not continuous raw waveforms or proof of step-counter coverage; some hardware may lack a sensor. |
 | Playback / camera | Media-session active intervals, screen-off/on playback estimate and camera-folder additions count | Supported exposed media sessions only; no track titles, audio, photographs, content inspection. Camera additions don't prove shutter presses. |
 | App inventory | Visible installed/system apps, install/replace/remove observations, local search, recorded permission grants; inactivity candidates only after adequate coverage | Grant does not equal current permission use. Per-app live camera/mic/location access history and complete system logs aren't accessible through ordinary Android 11 APIs; no privileged bypass. |
@@ -27,8 +27,9 @@ every permission or that its hardware exposes every sensor.
   the app. Android and OEM scheduling can defer tasks.
 - Physical device battery cycles, true energy impact, actual frame deadlines,
   and exact step/location hardware capability until measured on a supported handset.
-- A street map without a separately designed offline tile dataset. The route
-  is intentionally a relative coordinate plot with a local scale only.
+- A street map outside the bundled or user-imported offline region. A trace-only
+  fallback is used outside map coverage. Region downloading is not automatic; see
+  [offline map packs](offline-map.md).
 
 ## Primary Android documentation
 - [UsageStatsManager](https://developer.android.com/reference/android/app/usage/UsageStatsManager)
