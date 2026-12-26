@@ -1,7 +1,15 @@
 /* Production adapter is pinned to one origin and four read-only report kinds.
  * No arbitrary URLs or network destinations, no redirects, no write token.
  */
-export const BASE = 'https://observatory-sync.example.invalid';
+// The process owner chooses one fixed origin. MCP tool parameters cannot change it.
+export function validateOrigin(value) {
+  if (typeof value !== 'string' || !/^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}$/.test(value))
+    throw new Error('Set OBSERVATORY_SYNC_ORIGIN to one HTTPS DNS origin without a port, path, query or credentials.');
+  const url = new URL(value);
+  return url.origin;
+}
+const configuredOrigin = process.env.OBSERVATORY_SYNC_ORIGIN || '';
+export const BASE = configuredOrigin ? validateOrigin(configuredOrigin) : 'https://observatory-sync.example.invalid';
 export const KINDS = ['snapshot', 'signal', 'daily', 'weekly'];
 const TOKEN = /^[A-Za-z0-9_-]{32,128}$/;
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -165,6 +173,7 @@ export function createReader({token='',fetchImpl=globalThis.fetch}={}) {
   // Never print or return the token. Require proper syntax only for private reads.
   async function request(path,{privateRead=false,signal}={}) {
     if(privateRead&&!TOKEN.test(token)) throw new Error('Set the owner-authorized OBSERVATORY_READ_TOKEN environment secret.');
+    if(!configuredOrigin&&fetchImpl===globalThis.fetch) throw new Error('Set the owner-authorized OBSERVATORY_SYNC_ORIGIN before making network requests.');
     const headers={Accept:'application/json'};
     if(privateRead) headers.Authorization='Bearer '+token;
     let res;

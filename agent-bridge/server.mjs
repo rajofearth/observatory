@@ -54,6 +54,7 @@ function safeToolMessage(error){
   const m=error?.message;
   const allowed=[
     'Set the owner-authorized OBSERVATORY_READ_TOKEN environment secret.',
+    'Set the owner-authorized OBSERVATORY_SYNC_ORIGIN before making network requests.',
     'Read authorization was rejected; ask the owner to reconnect the read token.',
     'Observatory backend unavailable or timed out.', 'Observatory backend response could not be read.',
     'Backend response is too large.', 'Backend returned no data.', 'Backend returned invalid JSON.',

@@ -26,3 +26,12 @@ private-data/
 # Host test caches
 __pycache__/
 *.py[cod]
+
+# Additional owner-only configuration and key material
+.vercel/
+private-config/
+*.pfx
+*.pkcs12
+*.pem
+*.key
+*.keystore.properties

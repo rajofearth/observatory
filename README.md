@@ -1,74 +1,57 @@
-# Observatory / local-first Android telemetry
+# Observatory
 
-**Research branch (overnight lab):** the latest candidate is a separate, permission-free offline visual preview with fictional data. The original installed collector is not updated. Read [release and verification checklist](references/RELEASE-CHECKLIST.md) and [Android 11 coverage](references/DEVICE-COVERAGE.md). The sections below retain historical release notes; their in-place-install wording applies only to a build with the matching original signing certificate.
+Local-first, native Android telemetry and personal device insights. Observatory uses Java, Android Views and encrypted SQLite to turn owner-authorized measurements into an inspectable personal dashboard. It is intended for your own device and data, never covert monitoring of other people.
 
-## Historical v0.2.0 (Android 11 reference handset pilot)
+**Current release:** 0.5.0 · Android 10+ (min SDK 29, target SDK 30) · no account required for local collection.
 
-Native Android 11, local-first telemetry collector. This APK updates Device Probe in place using the same application ID and development signing certificate. Android should retain grants already given. It has an Internet permission for authenticated aggregate synchronization, not for browsing or third-party analytics. The APK contains **no server or user credentials**. One-time pairing is required; an unpaired app can collect locally.
+## What it does
 
-## Installation and setup
+- Screen time and app usage; unlock, session and hourly rhythms; 7/30/90-day trends.
+- Movement, steps, optional local GPS tracks and offline OpenStreetMap basemap.
+- Notification metadata and a debounced generic WhatsApp activity signal, without reading message contents.
+- Optional call-log aggregates, battery, network usage, media activity, storage, app inventory and sound/device measurements.
+- Domain-specific dashboards, light/dark/system appearance, and accessible touch charts.
+- Encrypted local history, password-encrypted portable backups and an optional authenticated aggregate-only sync service.
+- Read-only MCP bridge for an independently authorized agent; no chat scraping, arbitrary request destinations or automatic replies.
+- User-confirmed APK updates with package, digest and signing-certificate verification.
 
-1. Install over Device Probe, do not uninstall first. Enter the write-only pairing code provided privately and press **Pair and start collecting**. If a permission was revoked, the app presents its missing access controls. Enable global Location to obtain GPS fixes (optional: toggle route tracking).
-2. The app starts periodic collection and a visible, pausable motion service; an initial snapshot is queued and uploaded automatically. Last confirmed sync is displayed on the home screen. Daily summaries are queued after 21:00 local as partial reports, finalized after midnight; weekly notification and usage summaries on Sunday evening, finalized after the day closes. Jobs are deferrable and survive normal process death and reboot on supported Android/OEM configurations, but cannot guarantee timing after force-stop or harsh OEM restrictions.
-3. Pause collection from the app or its visible service notification. Disconnect removes the local upload credential. Normal app updates preserve encrypted SQLite history; uninstall/clear storage or device loss can destroy the local history. The private backend holds minimized summaries, not raw archives. Full encrypted portable backup/restore is not yet implemented.
+## Privacy and limits
 
-## Features
+Collection begins only after the owner chooses access and starts it. The motion foreground service is visible and pausable. Raw precise routes stay local; notification text, message bodies, photographs, recordings, SMS codes and passwords are not collected. Local encrypted records and backups are never included in this repository. Private aggregate summaries still deserve access controls. Android permissions, sensors and OEM background restrictions determine coverage; missing observations are not zero. Use only on devices you own or have informed permission to monitor.
 
-- UsageStats events: per-app estimated foreground time/open transitions, screen sessions, unlocks, app switches, hourly distribution; replay from overlapping cursor into durable encrypted event store.
-- NetworkStats UID-level Wi-Fi/mobile byte counts with app attribution; OS bucket/shared-UID limitations apply.
-- Inventory: package names, install/update times, granted/requested permission names stored encrypted locally; daily cloud reports include app identities and granted permission counts. Package-change broadcast events when service is alive and snapshot reconciliation; no privileged live per-app permission surveillance.
-- Camera-folder photo/video additions counts (MediaStore metadata only), storage/RAM/collector health snapshots.
-- Battery and plug/unplug observations; charge duration and equivalent full discharge cycle estimates (not hardware cycle count on API 30).
-- Audio volume index snapshots/changes and ring mode; MediaSessionManager observation of playback intervals when available. No title, track, artist or audio recording.
-- Cellular call counts/durations/labels from ethically authorized CallLog; actual numbers stored only in encrypted local records, exported caller IDs are salted pseudonyms and cached names; labels suspected to be numbers are masked. WhatsApp calls may not appear in Android call log.
-- Step-counter deltas with reboot/reset handling, wake-up significant motion; short accelerometer/pseudo-gyro windows; optional adaptive GPS every ~20 minutes at rest / ~2 minutes after movement, with timeout and accuracy thresholds. Precise points encrypted locally; server receives only distance/elevation/activity estimates, never coordinates. Walking versus vehicle-or-cycle versus uncertain estimates are not definitive classifications; route gaps are reported. No barometer on this device. No always-on high-rate raw IMU recording.
-- Notification metadata only (package, timestamp and counts); no message contents. SMS default package and heuristic private/security/finance exclusions before inspecting any notification; configurable additional exact package/label exclusions. WhatsApp batches debounce ~3 minutes, with max hold ~15 minutes and 30-minute cooldown, subject to OS scheduling. The backend receives a generic signal. No native WhatsApp webhook; lightweight polling with occasional browser fallback, not guaranteed real-time.
-- Durable encrypted SQLite/WAL events and outbox. Per-report IDs, authenticated ack matching, retries on transient failures; permanent rejected payloads retained locally; no automatic history deletion. Critical storage guard. Background diagnostics and recent own process death reasons where available.
+## Build
 
-## Sync and security
+The release build expects Bash on Linux/WSL, Java, Eclipse ECJ 3.38.0, Android SDK platform 30 and build tools 35.0.0. Set these local environment variables:
 
-Deploy the user-owned Vercel backend at your own HTTPS origin, for example https://observatory-sync.example.invalid. `/api/health` returns a static availability indicator. `/api/sync` requires a distinct write-only bearer token; `/api/read` requires a separate read-only token. Only hashed token values are configured in Vercel. Reports use a private Vercel Blob store. The backend rejects unauthorized requests, malformed fields and known raw-sensitive field names. TLS and no redirects on the client; tokens encrypted with Android Keystore before saving in private preferences. The user supplies the upload token once through the app's password-style field. `private-sync/`, signing keys, `.env` files, real device reports and local build artifacts are excluded from source.
+| Variable | Purpose |
+| --- | --- |
+| ANDROID_JAR | SDK platform 30 android.jar |
+| BUILD_TOOLS | Android build-tools directory |
+| ECJ_JAR | Eclipse compiler JAR |
+| SIGNING_KEY | Owner-controlled private keystore outside the repository |
+| SIGNING_ALIAS | Keystore alias |
+| KS_PASS | Keystore password supplied securely in the environment |
+| OBSERVATORY_SYNC_ORIGIN | Optional owner-controlled HTTPS origin, no path/port/query/credentials |
 
-Do not publish the real upload pairing code or report contents. Anyone with read access to the deployment's Vercel project may have access to the private environment/storage; restrict its team membership. Device records are encrypted with Android Keystore AES-GCM; on-device history is not automatically backed up if the keystore is lost.
+Run ./build.sh to produce build/Observatory-v0.5.0.apk. With no sync origin it builds a collector without telemetry upload; no private deployment is contacted by default. The configured origin is not a secret pairing token. Use a unique owner-controlled signing key, and **never** uninstall an earlier installation with history until a portable encrypted backup has been verified. [Migration and update details](references/UPDATE-RELEASE.md).
 
-## Build and tests
+## Optional self-hosted sync
 
-Build as the probe: SDK platform 30 / build-tools 35.0.0, Eclipse ECJ 3.38.0/JRE, `build.sh`. Supply paths and signing credentials through local env, never source. Release APK uses target SDK 30 and min SDK 29. `backend/` is independently deployable Node API source with pinned `@vercel/blob` 3.0.1. Project-specific token hashes and Blob credentials live only in project configuration.
+The backend/ directory contains a Vercel Node API; it is not a public data service. Create your own private backend using the [deployment instructions](backend/README.md). Read and write credentials must be distinct. The phone accepts a write-only pairing code in-app; the agent bridge uses the independent read-only environment secret. Neither is committed, transmitted to arbitrary origins, or returned by MCP. Local analytics need no backend.
 
-Verified: compilation, D8 packaging, signature matching installed probe, zip integrity, manifest, JVM burst tests, live authenticated synthetic backend round-trip and denied anonymous read/write, denied write-only-token read and forbidden precise-coordinate field. Actual full collector launch, prolonged battery usage, background survival, and first real sync still require the Android 11 pilot. No connected Android hardware or emulator in this build environment.
+See [agent bridge setup](agent-bridge/README.md). Cloud connection, long-running collection, installer behavior and actual handset measurements require real device verification.
 
-## 0.2.1: startup-speed fix
+## Verify
 
-The v0.2.0 pilot successfully delivered the first aggregate test summary on the actual handset, but its historical import was very slow and the status display did not refresh during collection. Version 0.2.1 uses a random 256-bit AES data key protected by the existing Android Keystore master key, unwrapped once per process, instead of one hardware-key operation per row. Legacy encrypted data and the upload credential remain readable, and legacy rows are rewrapped lazily when read plus in small background batches. No schema or permission changes; update in place with the same signing certificate. Also sends the first connection handshake before importing history, coalesces overlapping manual/periodic sync requests and displays live collection stages. JVM envelope tests verify wrapping, legacy-to-new conversion and wrong-key rejection; actual handset speed improvement awaits device measurement.
+tools/verify-lab.sh runs source compilation, Java unit tests, backend contracts, bridge tests and host fixtures. Set ANDROID_JAR, ECJ_JAR and JSON_JAR (org.json runtime JAR), then run bash tools/verify-lab.sh. Individual test commands:
 
-## 0.3.0: data-first native dashboard and collector reliability
+    node --test backend/lib/common.test.js
+    node --test agent-bridge/test.mjs
+    python3 tests/host/frame_stats_test.py
+    python3 tests/host/bounded_report.py
 
-Install over the existing APK. Do not uninstall; the application ID, signing certificate, AES key wrapping, and SQLite schema are unchanged. Existing paired credentials and granted permissions remain on the phone. All charts use actual local report fields and show unavailable states; there is no mocked data in the app.
+Tests use fictional telemetry; no real account access. The separate offline lab APK uses permission-free synthetic data rather than real collection. See [verification and release checklist](references/RELEASE-CHECKLIST.md), [device coverage](references/DEVICE-COVERAGE.md), [design](DESIGN.md), [map-performance evidence](references/MAP-PERFORMANCE.md) and [historical notes](references/RELEASE-HISTORY.md).
 
-- Overview: date-by-date browsing, hourly screen time with inspectable bars, peak three-hour activity, unlocks/sessions, steps, notification counts, traffic totals, ranked app usage, seven-day screen time and observed totals.
-- Activity: app duration and opens, completed session extrema, unlock chart, step histogram, estimated walking/transport/uncertain distances, local-only GPS trace, usable elevation/speed observations, motion-window intensity, notification rates and per-app ranks, call direction/caller counts/durations, playback and screen-off estimates, camera-folder additions.
-- Device: battery history and charge estimates, RX/TX composition and per-UID traffic, memory/storage and collector PSS trends, installed and removed package events, permission-grant counts and observed seven-day inactivity candidates, volume history by stream. Coverage matters: missing GPS, motion, playback, and battery samples cannot be interpreted as full-day zeros.
-- Settings: actual collection status, last successful sync, cached records and pending/failed uploads; retained pause/resume, privacy exclusions, pairing, settings access and tracking toggles. The foreground service notification uses a small native pulse mark, compact content, silent channel and tap/open and Pause tracking actions. Android requires the notification while the location foreground service is active.
-- Cached daily reports are saved encrypted in the existing store, one per day (no duplicate histories), including automatic jobs even without a manual cloud snapshot. Existing v0.2 reports are recovered from the outbox. Automatic snapshots due every two hours, separate from daily/weekly reports and WhatsApp signals. Media intervals are deduplicated and estimated screen-off time is derived only from observed screen state. Usage switching and clipped interval calculations improved. Missing data is not inferred. More precise health, coverage and permission summaries.
-- No new Android permissions, no UI toolkit dependency, no backend deployment change. The new cached aggregate fields fit the existing validated sync contract. App inventory and app habits are observations, not proof that an app is unused; inactivity candidates require seven recorded days. Device data collection is limited by Android and ColorOS.
+## Repository and licensing
 
-### Still open
-- Real Android 11/ColorOS validation: launch/screenshots, long-running service survival, battery/thermal effect, GPS/step availability and sync cadence after in-place upgrade. Last v0.2 phone daily report did reach the server automatically; this is evidence of prior background delivery, not proof of v0.3 reliability.
-- Longer history for meaningful weekly/monthly comparative trends; step/transport classification, altitude and physical motion quality need more observations. Real GPS traces overlay an offline OpenStreetMap region when the full path is covered; elsewhere the trace is shown without invented map data. See [offline map packs](references/offline-map.md). The Android 11 handset has no barometer and may report virtual rather than physical gyroscope data.
-- Portable password-encrypted backup/restore of raw history across reinstall or device loss; local history and private summaries currently retained, but deleting app storage may permanently destroy raw history.
-- Android system-wide live cross-app permission use, exact hardware charging-cycle count, full system logs and definitive transport recognition are not available through ordinary API 30 access. Only the app's own diagnostics can be gathered; media session coverage depends on apps exposing sessions. No reading message bodies, OTPs, private notification content, recordings or raw remote GPS history. No root or OS bypass.
-- WhatsApp Web linking is independent of Android collection. No new monitoring fields beyond the approved metadata.
-- Blood language research/rewrite remains an experiment, after stable Java build; do not replace cryptographic or synchronization code with a pre-alpha runtime.
-
-See DESIGN.md for design system and test limitations.
-
-Signature Day Rhythm view: aligned 24-hour rows for screen time, unlocks, notification callbacks, and steps; scrub or tap a column to compare actual observations at that hour. The relative intensity scales are independent, with gray unavailable coverage instead of invented values. Battery, local GPS trace and other time-series charts support point inspection; the route supports pan/zoom with a bundled public map and an optional local region pack. No map server or raw telemetry upload is needed.
-
-## 0.4.0: specialized analytics, genuine dark theme, portability
-
-- **Explore** houses ten domain-specific tools: Screen time, Movement, Notifications, Calls, Playback & camera, Network traffic, Battery, Installed apps, Sound, and Device health. The shared Overview retains daily context and direct drilldowns. Module layouts differ according to the data instead of forcing all metrics into one long page. Local day data and optional raw metadata are loaded in a background worker for the selected module. The app remains native Java, no web wrapper.
-- **Trends** opens 7-, 30- or 90-day ranges with a metric picker, date inspection and day drill-down, showing actual available reports, coverage, totals and averages. No invented historical values. **Appearance** offers System, Light and Dark; controls and custom charts use explicit theme tokens.
-- Private **encrypted archive** create and restore in Settings selects a local Android document (not a cloud provider), uses the user's password, authenticated streaming encryption, and merges validated raw local events and dashboard history in a transaction. Existing IDs are retained; no credentials/settings/keys/outbox exported; no automatic restoration or upload. Backups require the password, cannot be recovered if lost, and must be kept safe. Up to 1 GiB encrypted archive / 4 MiB record / 2 million records, subject to storage reserve.
-- Agent-independent reporting through `agent-bridge/` connects independent authorized agents to the existing read-only backend. See bridge README for configuration, report and signal tools, deduplication and limitations. This is opt-in, local stdio MCP plus polling, not a third-party hosted webhook. No secrets in the repository.
-- Git source recovery: v0.1.0 through v0.3.0 were imported from original delivered source ZIPs, not an invented granular history. Each is annotated-tagged; later source changes are committed normally. Source bundle excludes APKs, private sync credentials, signing private key, data, and backup archives. To build an update that preserves installed data, use the existing private development signing key (do not publish it). Restoring to a new install requires an exported encrypted archive and separate pairing.
-- Real v0.3.0 report confirmed from the reference handset at during an earlier pilot. v0.4 UI launch, SAF roundtrip and long-duration collection remain unverified without Android hardware. GPS and transport accuracy require real-device verification. Prior background daily and signal delivery are real but not proof of sustained reliability. No system privilege bypass.
+The public history preserves the recovered source commits, original version tags and research branch; deployment identifiers and identifying pilot anecdotes were anonymized before publication, so commit hashes differ from private recovery backups. No signing keys, pairing tokens, personal archives or live reports are included. A code license has not yet been selected; public visibility alone is not permission to redistribute the code. The separately bundled London basemap is derived from OpenStreetMap contributors and distributed under ODbL 1.0, as documented in [map data provenance](references/offline-map.md).
