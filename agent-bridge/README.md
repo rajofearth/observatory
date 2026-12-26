@@ -21,7 +21,7 @@ No real account is contacted by the tests.
 
 The service has separate **read-only** and **write-only** credentials. The Android app's pairing code is the write credential; it is not the read credential, and it must never be placed in this bridge.
 
-Inject the existing owner-authorized **read** credential as the environment variable `OBSERVATORY_READ_TOKEN` using your AI client's secret/environment-variable facility. The adapter consumes it in memory. It never takes a token in a tool argument, CLI argument, URL, or MCP response. Don't paste it into a conversation, repository, screenshot, Markdown file, public configuration, or terminal command history. The backend intentionally keeps token hashes, not plaintext secrets: if the owner has lost the read credential, the service owner must issue/rotate it through the private deployment configuration. A hash is not a login token.
+Set OBSERVATORY_SYNC_ORIGIN to the HTTPS origin of your private backend through your host's configuration. Inject the existing owner-authorized **read** credential as the environment variable `OBSERVATORY_READ_TOKEN` using your AI client's secret/environment-variable facility. The adapter consumes it in memory. It never takes a token in a tool argument, CLI argument, URL, or MCP response. Don't paste it into a conversation, repository, screenshot, Markdown file, public configuration, or terminal command history. The backend intentionally keeps token hashes, not plaintext secrets: if the owner has lost the read credential, the service owner must issue/rotate it through the private deployment configuration. A hash is not a login token.
 
 For an interactive POSIX shell, this avoids embedding the credential in shell history:
 
@@ -73,7 +73,7 @@ Transport failures, malformed/unsafe responses, or invalid dates produce tool er
 
 ## 3. Backend contract (for a replacement agent without MCP)
 
-The fixed service origin is `https://observatory-sync.example.invalid`.
+The fixed service origin is the owner-configured OBSERVATORY_SYNC_ORIGIN environment value. It must be an HTTPS DNS origin without credentials, path, port or query. With no origin configured, the adapter rejects real network requests before sending a token. Tests use the reserved non-routable example domain.
 
 | Method/path | Authentication |
 |---|---|

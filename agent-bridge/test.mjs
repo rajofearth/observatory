@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { spawn } from 'node:child_process';
-import { BASE,createReader,checkSignal,validDate } from './client.mjs';
+import { fileURLToPath } from 'node:url';
+import { BASE,createReader,checkSignal,validDate,validateOrigin } from './client.mjs';
+test('fixed deployment origin validation rejects paths, credentials, non-HTTPS and arbitrary ports',()=>{
+ assert.equal(validateOrigin('https://owner.example'),'https://owner.example');
+ for(const v of ['http://owner.example','https://owner.example/x','https://owner.example:443','https://owner.example@evil.test','https://owner.example?x=1']) assert.throws(()=>validateOrigin(v),/OBSERVATORY_SYNC_ORIGIN/);
+});
 import { serve,tools } from './server.mjs';
 const FAKE='FAKE_READ_TOKEN_TEST_ONLY_0123456789';
 const NOW=Date.parse('2026-12-26T03:00:00.000Z');
@@ -146,7 +151,7 @@ test('modern MCP discovery and independent metadata-based calls, downgrade error
  assert.equal(r.get('bad').error.code,-32022);
 });
 test('production subprocess starts and refuses private read with missing token without networking',async()=>{
- const child=spawn(process.execPath,[new URL('./server.mjs',import.meta.url).pathname],{env:{...process.env,OBSERVATORY_READ_TOKEN:''},stdio:['pipe','pipe','pipe']});
+ const child=spawn(process.execPath,[fileURLToPath(new URL('./server.mjs',import.meta.url))],{env:{...process.env,OBSERVATORY_READ_TOKEN:''},stdio:['pipe','pipe','pipe']});
  let stdout='',stderr='';child.stdout.setEncoding('utf8').on('data',s=>stdout+=s);child.stderr.setEncoding('utf8').on('data',s=>stderr+=s);
  child.stdin.end([rpc(1,'initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'test',version:'1'}}),
  {jsonrpc:'2.0',method:'notifications/initialized'},
@@ -175,4 +180,16 @@ test('limited transport reports retain omission metadata and original counts in 
  assert.deepEqual(aggregate.data.transport_projection,data.transport_projection);
  data.transport_projection.omitted_list_detail['battery.samples'].included_count=0;
  await assert.rejects(makeReader({daily:fixture('daily',{data})}).reader.read('daily',{date:DATE}),/Inconsistent report projection/);
+});
+
+test('unconfigured production bridge refuses network requests even with a syntactically valid test token',async()=>{
+ const child=spawn(process.execPath,[fileURLToPath(new URL('./server.mjs',import.meta.url))],{env:{...process.env,OBSERVATORY_SYNC_ORIGIN:'',OBSERVATORY_READ_TOKEN:FAKE},stdio:['pipe','pipe','pipe']});
+ let stdout='',stderr='';child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');child.stdout.on('data',s=>stdout+=s);child.stderr.on('data',s=>stderr+=s);
+ child.stdin.end([rpc(1,'initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'test',version:'1'}}),
+ {jsonrpc:'2.0',method:'notifications/initialized'},
+ rpc(2,'tools/call',{name:'observatory_health'}),
+ rpc(3,'tools/call',{name:'observatory_latest_signal'})].map(JSON.stringify).join('\n')+'\n');
+ const exit=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
+ assert.equal(exit,0);assert.equal(stderr,'');const lines=stdout.trim().split('\n').map(JSON.parse);
+ assert.equal(lines.length,3);for(const r of lines.slice(1)){assert.equal(r.result.isError,true);assert.match(r.result.content[0].text,/OBSERVATORY_SYNC_ORIGIN/);}
 });

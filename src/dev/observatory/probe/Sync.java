@@ -7,7 +7,8 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 final class Sync {
-    static final String BASE="https://observatory-sync.example.invalid/api/";
+    // Empty in a local-only source build; build.sh binds an owner-controlled HTTPS origin.
+    static final String BASE="";
     static void flush(Context c){flush(c,Store.generation(c));}
     static void flush(Context c,long gen){if(flushPending(c,gen,null))CollectorJob.scheduleRetry(c,gen);}
     // True asks the existing network-constrained retry job to use OS backoff.
@@ -15,6 +16,7 @@ final class Sync {
     static boolean flushPending(Context c,long gen,Network requested){
       Store s=Store.get(c);String token=s.token();
       if(!SyncRetryPolicy.shouldSchedule(Store.capturing(c,gen),token!=null,s.pending()))return false;
+      if(BASE.isEmpty()){Store.pref(c).edit().putString("last_sync_status","Sync origin not configured; reports retained locally").apply();return false;}
       Network network=requested;
       try{ConnectivityManager manager=c.getSystemService(ConnectivityManager.class);if(network==null)network=manager.getActiveNetwork();NetworkCapabilities caps=network==null?null:manager.getNetworkCapabilities(network);
           if(caps==null||!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)){Store.pref(c).edit().putString("last_sync_status","Waiting for network; reports retained locally").apply();return true;}}

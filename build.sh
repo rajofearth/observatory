@@ -8,9 +8,22 @@ set -euo pipefail
 # Keystore credentials are supplied by apksigner from env variables, not checked into source.
 : "${KS_PASS:?provide keystore password via local environment variable}"
 cd "$(dirname "$0")"
-mkdir -p build/classes build/dex build/res
-rm -rf build/classes build/dex build/res; mkdir -p build/classes build/dex build/res
-java -jar "$ECJ_JAR" -source 8 -target 8 -classpath "$ANDROID_JAR" -d build/classes $(find src -name '*.java')
+# Optional origin: intentionally disabled if absent. Never put credentials here.
+sync_origin="${OBSERVATORY_SYNC_ORIGIN:-}"
+if [[ -n "$sync_origin" && ! "$sync_origin" =~ ^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}$ ]]; then
+    echo 'OBSERVATORY_SYNC_ORIGIN must be one HTTPS DNS origin without a port, path, query or credentials.' >&2
+    exit 2
+fi
+mkdir -p build
+rm -rf build/classes build/dex build/res build/source
+mkdir -p build/classes build/dex build/res build/source
+cp -R src/. build/source/
+if [[ -n "$sync_origin" ]]; then
+    sync_file=build/source/dev/observatory/probe/Sync.java
+    sed "s|static final String BASE=\"\";|static final String BASE=\"$sync_origin/api/\";|" "$sync_file" > "$sync_file.tmp"
+    mv "$sync_file.tmp" "$sync_file"
+fi
+java -jar "$ECJ_JAR" -source 8 -target 8 -classpath "$ANDROID_JAR" -d build/classes $(find build/source -name '*.java')
 rm -f build/classes.jar
 (cd build/classes && zip -q -r ../classes.jar .)
 "$BUILD_TOOLS/d8" --min-api 29 --lib "$ANDROID_JAR" --output build/dex build/classes.jar
