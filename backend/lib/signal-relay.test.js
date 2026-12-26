@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
+import {buildSignal,relaySignal} from './signal-relay.js';
+const record={kind:'signal',id:'signal-1700000000123',data:{signal_type:'whatsapp_activity',callback_count:20,private:'never included'}};
+const secret='a'.repeat(64); const env={OBS_SIGNAL_RELAY_SECRET:secret,OBS_SIGNAL_RELAY_URL:'https://script.google.com/macros/s/fixture/exec'};
+const body=buildSignal(record,secret,1700000000000);
+assert.deepEqual(Object.keys(body).sort(),['id','signature','ts']);
+assert.equal(body.signature,createHmac('sha256',secret).update(body.id+'.1700000000').digest('hex'));
+assert.equal(buildSignal({...record,kind:'snapshot'},secret),null);
+assert.equal(buildSignal(record,'bad'),null);
+assert.equal(buildSignal({...record,id:'private!secret'},secret),null);
+let called=0;
+const request=async(url,opt)=>{called++; if (called===1) {
+ assert.equal(opt.method,'POST'); assert.deepEqual(Object.keys(JSON.parse(opt.body)).sort(),['id','signature','ts']);
+ return new Response(null,{status:302,headers:{location:'https://script.googleusercontent.com/macros/echo?test=1'}});
+} assert.equal(opt.method,'GET'); assert.equal(opt.body,undefined); return Response.json({ok:true});};
+assert.deepEqual(await relaySignal(record,env,request),{status:'accepted'});
+assert.equal(called,2);
+assert.deepEqual(await relaySignal(record,{},()=>{throw Error('unexpected')}),{status:'disabled_or_not_signal'});
+assert.deepEqual(await relaySignal(record,{...env,OBS_SIGNAL_RELAY_URL:'https://example.com/'},()=>{throw Error('unexpected')}),{status:'invalid_config'});
+assert.deepEqual(await relaySignal(record,env,async()=>new Response(null,{status:302,headers:{location:'https://example.com/'}})),{status:'unexpected_redirect'});
+assert.deepEqual(await relaySignal(record,env,async()=>Response.json({ok:true,duplicate:true})),{status:'duplicate'});
+assert.deepEqual(await relaySignal(record,env,async()=>{throw Error('unavailable')}),{status:'relay_unavailable'});
+console.log('12 wake relay checks passed');
