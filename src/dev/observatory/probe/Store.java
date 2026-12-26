@@ -174,7 +174,7 @@ final class Store extends SQLiteOpenHelper {
         // Old APKs persisted all report envelopes, including acknowledged ones. Read a bounded
         // set only if a current cache does not already supply this day's reports.
         if(best!=null)return best;
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,payload FROM outbox WHERE day=? AND kind IN ('daily','snapshot') ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END,created DESC,id DESC LIMIT 12",new String[]{date,"daily-"+date})){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,payload FROM outbox WHERE day=? AND kind IN ('daily','snapshot') AND id NOT LIKE 'handshake-%' ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END,created DESC,id DESC LIMIT 12",new String[]{date,"daily-"+date})){
             while(c.moveToNext()){
                 String id=c.getString(0);
                 // Connection receipts have never represented a dashboard.
