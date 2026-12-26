@@ -75,7 +75,7 @@ final class OfflineMap {
             }
             HashSet<String> used=new HashSet<>();
             for(Shape candidate:shapes){
-                if(candidate.label.isEmpty()||(candidate.kind>1&&candidate.kind<6)||used.contains(candidate.label)||!coverage.contains(candidate.lx,candidate.ly))continue;
+                if(candidate.label.isEmpty()||(candidate.kind>1&&candidate.kind<6)||used.contains(candidate.label)||!coverage.contains(candidate.lx,candidate.ly)||candidate.lx<0||candidate.lx>width||candidate.ly<0||candidate.ly>height)continue;
                 boolean near=false;for(Shape prior:labels)if(Math.abs(prior.lx-candidate.lx)<width/5f&&Math.abs(prior.ly-candidate.ly)<height/10f){near=true;break;}
                 if(near)continue;used.add(candidate.label);labels.add(candidate);if(labels.size()>=12)break;
             }
@@ -83,7 +83,7 @@ final class OfflineMap {
         void draw(Canvas c,float density,float zoom,boolean dark){
             c.save();c.clipRect(coverage);paint.setStyle(Paint.Style.FILL);paint.setColor(dark?0xff262d2b:0xffedf0eb);c.drawRect(coverage,paint);
             // Vegetation/water areas before waterways and road hierarchy.
-            for(Shape s:shapes)if(s.kind<=1){paint.setColor(s.kind==0?(dark?0xff344b56:0xffc2dfe6):(dark?0xff394a36:0xffd8e7cf));c.drawPath(s.path,paint);}
+            for(int kind=1;kind>=0;kind--)for(Shape s:shapes)if(s.kind==kind){paint.setColor(kind==0?(dark?0xff344b56:0xffc2dfe6):(dark?0xff394a36:0xffd8e7cf));c.drawPath(s.path,paint);}
             paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);paint.setStyle(Paint.Style.STROKE);
             float strokeScale=density/(float)Math.sqrt(Math.max(1,zoom));
             for(Shape s:shapes){
