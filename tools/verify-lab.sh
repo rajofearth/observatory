@@ -13,7 +13,7 @@ base=src/dev/observatory/probe
 sources=(BackupFormat BatchPolicy CaptureEpoch CaptureWindows HourBuckets IntervalMath OutboxRecovery ReportProjection StepDelta SyncRetryPolicy)
 files=()
 for f in "${sources[@]}"; do files+=("$base/$f.java"); done
-javac -cp "$JSON_JAR" -d "$temp/host" "${files[@]}" tests/dev/observatory/probe/*Test.java
+java -jar "$ECJ_JAR" -warn:none -source 8 -target 8 -cp "$JSON_JAR" -d "$temp/host" "${files[@]}" tests/dev/observatory/probe/*Test.java
 for f in tests/dev/observatory/probe/*Test.java; do
     java -ea -cp "$temp/host:$JSON_JAR" "dev.observatory.probe.$(basename "$f" .java)"
 done
