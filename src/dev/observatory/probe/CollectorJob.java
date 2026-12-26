@@ -116,7 +116,7 @@ public final class CollectorJob extends JobService {
   WORK.submit(()->{Store s=Store.get(c);try{if(Store.capturing(c,gen)){
    SharedPreferences p=Store.pref(c);Collector.progress(c,"Starting collection");
    // A first authenticated receipt is independent of historical import.
-   if(p.getLong("last_sync_ms",0)==0&&s.token()!=null){long now=System.currentTimeMillis();String id="handshake-"+Store.day(now);Collector.progress(c,"Confirming private connection");s.enqueue("snapshot",Store.day(now),id,Store.obj("stage","connection_confirmed","device_model",android.os.Build.MODEL,"sdk",android.os.Build.VERSION.SDK_INT,"app_version","0.4.0"),gen);Sync.flush(c,gen);}
+   if(p.getLong("last_sync_ms",0)==0&&s.token()!=null){long now=System.currentTimeMillis();String id="handshake-"+Store.day(now);Collector.progress(c,"Confirming private connection");s.enqueue("snapshot",Store.day(now),id,Store.obj("stage","connection_confirmed","device_model",android.os.Build.MODEL,"sdk",android.os.Build.VERSION.SDK_INT,"app_version",UpdateManager.installedName(c)),gen);Sync.flush(c,gen);}
    if(!Store.capturing(c,gen))return;Collector.run(c,gen);if(!Store.capturing(c,gen))return;p.edit().putLong("local_count_cache",s.count()).apply();queueSignal(c,gen);Collector.progress(c,"Preparing aggregate report");reports(c,snapshot,gen);p.edit().putLong("pending_cache",s.pending()).apply();Collector.progress(c,"Sending queued reports");Sync.flush(c,gen);Collector.progress(c,"Local collection complete");
    // Old hardware-key encrypted records are fully compatible. Migrate only a few away from the initial critical path.
    if(!snapshot)s.migrateOldRows(24);

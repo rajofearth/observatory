@@ -24,7 +24,7 @@ for x in list(r):
     if x.tag=='uses-permission':r.remove(x)
 app=r.find('application');app.set('{'+ns+'}label','Observatory Lab')
 for x in list(app):
-    if x.tag in ('service','receiver'):app.remove(x)
+    if x.tag in ('service','receiver','provider'):app.remove(x)
     if x.tag=='activity':x.set('{'+ns+'}name','dev.observatory.probe.ProbeActivity')
 tree.write(m,encoding='unicode')
 p=root/'src/dev/observatory/probe/ProbeActivity.java';s=p.read_text()
@@ -51,6 +51,6 @@ b=root/'build.sh';s=b.read_text().replace(' --manifest AndroidManifest.xml',' -A
 PY
 (cd "$stage" && ./build.sh)
 mkdir -p "$(dirname "$out")"
-cp "$stage/build/Observatory-v0.4.0.apk" "$out"
+cp "$stage/build/Observatory-v0.5.0.apk" "$out"
 "$BUILD_TOOLS/aapt2" dump badging "$out" | head -8
 "$BUILD_TOOLS/apksigner" verify --verbose "$out"
