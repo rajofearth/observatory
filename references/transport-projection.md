@@ -1,0 +1,10 @@
+# Cloud transport size/recovery contract
+
+The existing server accepts schema 1 aggregate report envelopes no larger than 250,000 UTF-8 bytes. Observatory retains complete encrypted local report envelopes and raw history. Only a report larger than that cap is considered for transport projection.
+
+- The envelope identity (id, kind, date, schema), scalar totals, timing, coverage, and hourly arrays stay unchanged. Only explicitly listed metadata detail arrays may be reduced. Largest arrays are halved until the encoded envelope is <=245,000 bytes; the 5k margin avoids minor serialization differences.
+- Ranked/source-order lists retain their existing order prefix (not necessarily a top ranking when the original was unsorted). Chronological sample lists retain their most recent entries. Exact original/included counts and order policy are recorded in data.transport_projection.omitted_list_detail keyed by dotted field path. Every reduced report says limited: true, reason: report_size_limit, and full_detail: retained_on_device.
+- Cloud readers must not assume list totals equal scalar totals when a limited projection is present. They should report that list detail is incomplete where relevant. The local dashboard remains unchanged.
+- If essential data cannot fit, no upload is attempted and the encrypted report is retained as failed. Signal envelopes are not projected. Acknowledgement identity, retry behavior and existing server endpoint are unchanged.
+- Confirmed unreadable software-key outbox records and authenticated malformed identity/JSON envelopes are marked failed locally and remain encrypted. Key availability and legacy AndroidKeyStore errors remain pending. Scan at most 32 candidates and return at most 10 readable pending rows. No raw record deletion or new data collection.
+- Host verification: Java projection test against org.json 20240303 (test-only dependency) + existing backend safeData; UTF-8 synthetic fixture 692,873 to 212,270 bytes, scalar totals/identity/input intact, deterministic repeated projection and idempotent projected input. No live backend or handset used.

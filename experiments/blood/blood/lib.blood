@@ -1,0 +1,47 @@
+namespace aggregate
+pub fn histogram(seconds: [u32], duration: [u32], mut totals: [u64]) -> i32 {
+    if seconds.len() != duration.len() || totals.len() != 24 { return -1 }
+    for i in 0..24 { totals[i] = 0 }
+    for i in 0..seconds.len() {
+        let hours = seconds[i] / 3600
+        if hours >= 24 { return -1 }
+        totals[hours.to_u64()] += duration[i].to_u64()
+    }
+    0
+}
+@export("observatory_histogram") pub fn exported_histogram(seconds: [u32], duration: [u32], mut totals: [u64]) -> i32 {
+    histogram(seconds, duration, mut totals)
+}
+test "aggregate exact hour bins" {
+    let seconds: [u32; 5] = [0, 3599, 3600, 86399, 3600]
+    let duration: [u32; 5] = [5, 10, 7, 3, 9]
+    let totals: [u64; 24] = [0; 24]
+    assert histogram(seconds,duration,mut totals) == 0
+    assert totals[0] == 15
+    assert totals[1] == 16
+    assert totals[23] == 3
+    assert totals[2] == 0
+}
+pub fn main() -> u8 {
+    let seconds: [u32; 1] = [0]
+    let durations: [u32; 1] = [1]
+    let bins: [u64; 24] = [0; 24]
+    if histogram(seconds,durations,mut bins) == 0 { 0 } else { 1 }
+}
+test "empty input resets bins" {
+    let seconds: [u32; 0] = []
+    let duration: [u32; 0] = []
+    let bins: [u64; 24] = [99; 24]
+    assert histogram(seconds,duration,mut bins) == 0
+    for x in bins { assert x == 0 }
+}
+test "reject malformed input" {
+    let seconds: [u32; 1] = [86400]
+    let duration: [u32; 1] = [1]
+    let bins: [u64; 24] = [0; 24]
+    let short_bins: [u64; 1] = [0]
+    let empty: [u32; 0] = []
+    assert histogram(seconds,duration,mut bins) == -1
+    assert histogram(seconds,empty,mut bins) == -1
+    assert histogram(seconds,duration,mut short_bins) == -1
+}
