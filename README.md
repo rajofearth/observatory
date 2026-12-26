@@ -1,4 +1,8 @@
-# Observatory v0.2.0 (Android 11 reference handset pilot)
+# Observatory / local-first Android telemetry
+
+**Research branch (overnight lab):** the latest candidate is a separate, permission-free offline visual preview with fictional data. The original installed collector is not updated. Read [release and verification checklist](references/RELEASE-CHECKLIST.md) and [Android 11 coverage](references/DEVICE-COVERAGE.md). The sections below retain historical release notes; their in-place-install wording applies only to a build with the matching original signing certificate.
+
+## Historical v0.2.0 (Android 11 reference handset pilot)
 
 Native Android 11, local-first telemetry collector. This APK updates Device Probe in place using the same application ID and development signing certificate. Android should retain grants already given. It has an Internet permission for authenticated aggregate synchronization, not for browsing or third-party analytics. The APK contains **no server or user credentials**. One-time pairing is required; an unpaired app can collect locally.
 
@@ -50,7 +54,7 @@ Install over the existing APK. Do not uninstall; the application ID, signing cer
 
 ### Still open
 - Real Android 11/ColorOS validation: launch/screenshots, long-running service survival, battery/thermal effect, GPS/step availability and sync cadence after in-place upgrade. Last v0.2 phone daily report did reach the server automatically; this is evidence of prior background delivery, not proof of v0.3 reliability.
-- Longer history for meaningful weekly/monthly comparative trends; step/transport classification, altitude and physical motion quality need more observations. GPS trace is an offline relative path, not a street map. The Android 11 handset has no barometer and may report virtual rather than physical gyroscope data.
+- Longer history for meaningful weekly/monthly comparative trends; step/transport classification, altitude and physical motion quality need more observations. Real GPS traces overlay an offline OpenStreetMap region when the full path is covered; elsewhere the trace is shown without invented map data. See [offline map packs](references/offline-map.md). The Android 11 handset has no barometer and may report virtual rather than physical gyroscope data.
 - Portable password-encrypted backup/restore of raw history across reinstall or device loss; local history and private summaries currently retained, but deleting app storage may permanently destroy raw history.
 - Android system-wide live cross-app permission use, exact hardware charging-cycle count, full system logs and definitive transport recognition are not available through ordinary API 30 access. Only the app's own diagnostics can be gathered; media session coverage depends on apps exposing sessions. No reading message bodies, OTPs, private notification content, recordings or raw remote GPS history. No root or OS bypass.
 - WhatsApp Web linking is independent of Android collection. No new monitoring fields beyond the approved metadata.
@@ -58,7 +62,7 @@ Install over the existing APK. Do not uninstall; the application ID, signing cer
 
 See DESIGN.md for design system and test limitations.
 
-Signature Day Rhythm view: aligned 24-hour rows for screen time, unlocks, notification callbacks, and steps; scrub or tap a column to compare actual observations at that hour. The relative intensity scales are independent, with gray unavailable coverage instead of invented values. Battery, local GPS trace and other time-series charts now support point inspection; no map server or raw telemetry upload is needed.
+Signature Day Rhythm view: aligned 24-hour rows for screen time, unlocks, notification callbacks, and steps; scrub or tap a column to compare actual observations at that hour. The relative intensity scales are independent, with gray unavailable coverage instead of invented values. Battery, local GPS trace and other time-series charts support point inspection; the route supports pan/zoom with a bundled public map and an optional local region pack. No map server or raw telemetry upload is needed.
 
 ## 0.4.0: specialized analytics, genuine dark theme, portability
 

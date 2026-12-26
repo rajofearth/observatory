@@ -1,0 +1,9 @@
+[out:json][timeout:30];
+(
+  way["highway"](51.498,-0.185,51.514,-0.158);
+  way["leisure"~"^(park|garden|recreation_ground)$"](51.498,-0.185,51.514,-0.158);
+  way["natural"~"^(water|wood|grassland)$"](51.498,-0.185,51.514,-0.158);
+  way["landuse"~"^(grass|forest|recreation_ground)$"](51.498,-0.185,51.514,-0.158);
+  way["waterway"](51.498,-0.185,51.514,-0.158);
+);
+out geom;
