@@ -1,4 +1,8 @@
-# Observatory v0.2.0 (Android 11 reference handset pilot)
+# Observatory / local-first Android telemetry
+
+**Research branch (overnight lab):** the latest candidate is a separate, permission-free offline visual preview with fictional data. The original installed collector is not updated. Read [release and verification checklist](references/RELEASE-CHECKLIST.md) and [Android 11 coverage](references/DEVICE-COVERAGE.md). The sections below retain historical release notes; their in-place-install wording applies only to a build with the matching original signing certificate.
+
+## Historical v0.2.0 (Android 11 reference handset pilot)
 
 Native Android 11, local-first telemetry collector. This APK updates Device Probe in place using the same application ID and development signing certificate. Android should retain grants already given. It has an Internet permission for authenticated aggregate synchronization, not for browsing or third-party analytics. The APK contains **no server or user credentials**. One-time pairing is required; an unpaired app can collect locally.
 
