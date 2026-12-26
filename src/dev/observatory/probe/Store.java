@@ -136,6 +136,18 @@ final class Store extends SQLiteOpenHelper {
     void cacheDashboard(long dayStart,JSONObject report){cacheDashboard(dayStart,report,generation(ctx));}
     synchronized void cacheDashboard(long dayStart,JSONObject report,long gen){if(!capturing(ctx,gen))return;
         if(report==null||!report.has("period_end_ms"))return;
+        JSONObject quality=report.optJSONObject("coverage");
+        if(quality!=null&&quality.optBoolean("local_read_incomplete")){
+            // A previously readable finalized report is better than a newly damaged
+            // reconstruction. Keep it available; do not delete raw history.
+            JSONObject prior=dashboard(dayStart);
+            JSONObject priorQuality=prior==null?null:prior.optJSONObject("coverage");
+            if(validDashboard(prior)&&!prior.optBoolean("partial",true)
+                 &&(priorQuality==null||!priorQuality.optBoolean("local_read_incomplete"))){
+                pref(ctx).edit().putString("last_error","incomplete_report_kept_prior_final").apply();
+                return;
+            }
+        }
         try {
             if(new StatFs(ctx.getFilesDir().getAbsolutePath()).getAvailableBytes()<268435456L)return;
             ContentValues v=new ContentValues();
