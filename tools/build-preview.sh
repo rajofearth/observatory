@@ -19,7 +19,7 @@ python - "$stage" <<'PY'
 from pathlib import Path
 import sys,xml.etree.ElementTree as ET
 root=Path(sys.argv[1]); ns='http://schemas.android.com/apk/res/android'; ET.register_namespace('android',ns)
-m=root/'AndroidManifest.xml'; tree=ET.parse(m); r=tree.getroot(); r.set('package','dev.observatory.probe.lab');r.set('{'+ns+'}versionCode','6');r.set('{'+ns+'}versionName','0.5.0-preview')
+m=root/'AndroidManifest.xml'; tree=ET.parse(m); r=tree.getroot(); r.set('package','dev.observatory.probe.lab');r.set('{'+ns+'}versionCode','7');r.set('{'+ns+'}versionName','0.5.1-preview')
 for x in list(r):
     if x.tag=='uses-permission':r.remove(x)
 app=r.find('application');app.set('{'+ns+'}label','Observatory Lab')
@@ -51,6 +51,6 @@ b=root/'build.sh';s=b.read_text().replace(' --manifest AndroidManifest.xml',' -A
 PY
 (cd "$stage" && ./build.sh)
 mkdir -p "$(dirname "$out")"
-cp "$stage/build/Observatory-v0.5.0.apk" "$out"
+cp "$stage/build/Observatory-v0.5.1.apk" "$out"
 "$BUILD_TOOLS/aapt2" dump badging "$out" | head -8
 "$BUILD_TOOLS/apksigner" verify --verbose "$out"
