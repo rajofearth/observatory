@@ -6,7 +6,7 @@ import java.util.concurrent.*;
 import org.json.*;
 
 public final class CollectorJob extends JobService {
- static final int PERIODIC=711, SEND=712, SIGNAL=713;
+ static final int PERIODIC=711, SEND=712, SIGNAL=713, RETRY=714;
  private static final ExecutorService WORK=Executors.newSingleThreadExecutor();
  private static final java.util.concurrent.atomic.AtomicBoolean RUNNING=new java.util.concurrent.atomic.AtomicBoolean(false);
  private static final Object SIGNAL_LOCK=new Object();
@@ -29,7 +29,15 @@ public final class CollectorJob extends JobService {
    if(!p.contains("collection_start_day_ms"))edit.putLong("collection_start_day_ms",Store.startOfDay(now));
    edit.commit();Store.get(c).addAsync("collection_state",now,Store.obj("enabled",true));
  }
- static void stop(Context c){JobScheduler s=c.getSystemService(JobScheduler.class);s.cancel(PERIODIC);s.cancel(SEND);s.cancel(SIGNAL);}
+ static void scheduleRetry(Context c,long gen){
+   if(!Store.capturing(c,gen))return;
+   try{JobScheduler js=c.getSystemService(JobScheduler.class);if(js.getPendingJob(RETRY)!=null)return;
+       JobInfo retry=new JobInfo.Builder(RETRY,new ComponentName(c,CollectorJob.class)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+           .setMinimumLatency(SyncRetryPolicy.INITIAL_BACKOFF_MS).setBackoffCriteria(SyncRetryPolicy.INITIAL_BACKOFF_MS,JobInfo.BACKOFF_POLICY_EXPONENTIAL).setPersisted(true).build();
+       if(Store.capturing(c,gen)&&js.schedule(retry)!=JobScheduler.RESULT_SUCCESS)Store.get(c).addAsync("diagnostic",System.currentTimeMillis(),Store.obj("event","retry_schedule_rejected"));
+   }catch(Exception e){Store.get(c).addAsync("diagnostic",System.currentTimeMillis(),Store.obj("event","retry_schedule","value",e.getClass().getSimpleName()));}
+ }
+ static void stop(Context c){JobScheduler s=c.getSystemService(JobScheduler.class);s.cancel(PERIODIC);s.cancel(SEND);s.cancel(SIGNAL);s.cancel(RETRY);}
  static long due(long first,long last,long prior){return BatchPolicy.due(first,last,prior);}
  static void signal(Context c,long now){synchronized(SIGNAL_LOCK){if(!Store.active(c))return;SharedPreferences p=Store.pref(c);long first=p.getLong("signal_first_ms",0);p.edit().putLong("signal_first_ms",first==0?now:first).putLong("signal_last_ms",now).putLong("signal_count",p.getLong("signal_count",0)+1).commit();scheduleSignal(c);}}
  static void scheduleSignal(Context c){SharedPreferences p=Store.pref(c);long first=p.getLong("signal_first_ms",0);if(first==0)return;long target=due(first,p.getLong("signal_last_ms",first),p.getLong("last_signal_queued_ms",0));try{c.getSystemService(JobScheduler.class).schedule(new JobInfo.Builder(SIGNAL,new ComponentName(c,CollectorJob.class)).setMinimumLatency(Math.max(0,target-System.currentTimeMillis())).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build());}catch(Exception ignored){}}
@@ -77,12 +85,12 @@ public final class CollectorJob extends JobService {
   WORK.submit(()->{Store s=Store.get(c);try{if(Store.capturing(c,gen)){
    SharedPreferences p=Store.pref(c);Collector.progress(c,"Starting collection");
    // A first authenticated receipt is independent of historical import.
-   if(p.getLong("last_sync_ms",0)==0&&s.token()!=null){long now=System.currentTimeMillis();String id="handshake-"+now;Collector.progress(c,"Confirming private connection");s.enqueue("snapshot",Store.day(now),id,Store.obj("stage","connection_confirmed","device_model",android.os.Build.MODEL,"sdk",android.os.Build.VERSION.SDK_INT,"app_version","0.4.0"),gen);Sync.flush(c,gen);}
+   if(p.getLong("last_sync_ms",0)==0&&s.token()!=null){long now=System.currentTimeMillis();String id="handshake-"+Store.day(now);Collector.progress(c,"Confirming private connection");s.enqueue("snapshot",Store.day(now),id,Store.obj("stage","connection_confirmed","device_model",android.os.Build.MODEL,"sdk",android.os.Build.VERSION.SDK_INT,"app_version","0.4.0"),gen);Sync.flush(c,gen);}
    if(!Store.capturing(c,gen))return;Collector.run(c,gen);if(!Store.capturing(c,gen))return;p.edit().putLong("local_count_cache",s.count()).apply();queueSignal(c);Collector.progress(c,"Preparing aggregate report");reports(c,snapshot,gen);p.edit().putLong("pending_cache",s.pending()).apply();Collector.progress(c,"Sending queued reports");Sync.flush(c,gen);Collector.progress(c,"Local collection complete");
    // Old hardware-key encrypted records are fully compatible. Migrate only a few away from the initial critical path.
    if(!snapshot)s.migrateOldRows(24);
   }}catch(Exception e){s.diagnostic("collector_failure",e.getClass().getSimpleName());Collector.progress(c,"Collector error: "+e.getClass().getSimpleName());}finally{Store.pref(c).edit().putLong("local_count_cache",s.count()).putLong("pending_cache",s.pending()).putLong("failed_cache",s.failed()).apply();List<Runnable> next;long queuedGen;synchronized(RUN_LOCK){RUNNING.set(false);next=new ArrayList<>(pendingManual);pendingManual.clear();queuedGen=pendingGen;pendingGen=-1;}if(completed!=null)completed.run();if(!next.isEmpty()){Runnable finish=()->{for(Runnable done:next)done.run();};if(Store.capturing(c,queuedGen))runNow(c,true,finish);else finish.run();}}});
  }
- @Override public boolean onStartJob(JobParameters p){if(!Store.active(this))return false;Context c=getApplicationContext();if(p.getJobId()==SIGNAL){final long gen=Store.generation(c);WORK.submit(()->{try{if(Store.capturing(c,gen))queueSignal(c);Sync.flush(c,gen);}finally{jobFinished(p,false);}});}else runNow(c,p.getJobId()==SEND,()->jobFinished(p,false));return true;}
+ @Override public boolean onStartJob(JobParameters p){if(!Store.active(this))return false;Context c=getApplicationContext();if(p.getJobId()==RETRY){final long gen=Store.generation(c);WORK.submit(()->{boolean retry=false;try{retry=Sync.flushPending(c,gen,p.getNetwork());}finally{Store s=Store.get(c);Store.pref(c).edit().putLong("pending_cache",s.pending()).putLong("failed_cache",s.failed()).apply();jobFinished(p,retry&&Store.capturing(c,gen));}});}else if(p.getJobId()==SIGNAL){final long gen=Store.generation(c);WORK.submit(()->{try{if(Store.capturing(c,gen))queueSignal(c);Sync.flush(c,gen);}finally{jobFinished(p,false);}});}else runNow(c,p.getJobId()==SEND,()->jobFinished(p,false));return true;}
  @Override public boolean onStopJob(JobParameters p){return Store.active(this);}
 }
