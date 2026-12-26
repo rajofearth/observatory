@@ -73,7 +73,14 @@ final class Store extends SQLiteOpenHelper {
             db.setTransactionSuccessful();return true;
         }catch(Exception ex){pref(ctx).edit().putString("last_error","batch:"+ex.getClass().getSimpleName()).apply();return false;}finally{db.endTransaction();}
     }
-    List<JSONObject> read(String kind,long start,long end){return readBound(kind,start,end,0);}
+    /** A strict local UI read distinguishes absent data from a storage/decryption failure.
+     * The message is intentionally generic; private payloads/keys never become error text. */
+    static final class LocalReadException extends java.io.IOException {
+        private static final long serialVersionUID=1L;
+        LocalReadException(){super("Saved data could not be read.");}
+    }
+    List<JSONObject> read(String kind,long start,long end){try{return readBound(kind,start,end,0,false);}catch(LocalReadException impossible){return Collections.emptyList();}}
+    List<JSONObject> readStrict(String kind,long start,long end)throws LocalReadException{return readBound(kind,start,end,0,true);}
     synchronized String latestInventoryKey(long start,long end){
         StringBuilder key=new StringBuilder();
         try(Cursor c=getReadableDatabase().query("events",new String[]{"id","ts"},"kind=? AND ts>=? AND ts<?",new String[]{"inventory",""+start,""+end},null,null,"ts DESC,id DESC","2")){
@@ -81,8 +88,10 @@ final class Store extends SQLiteOpenHelper {
         }catch(Exception e){return null;}
         return key.toString();
     }
-    List<JSONObject> latest(String kind,long start,long end,int max){if(max<1||max>1000)throw new IllegalArgumentException("invalid read bound");return readBound(kind,start,end,max);}
-    private synchronized List<JSONObject> readBound(String kind,long start,long end,int max){List<JSONObject> result=new ArrayList<>();List<String[]> migration=new ArrayList<>();try(Cursor c=getReadableDatabase().query("events",new String[]{"id","ts","payload"},"kind=? AND ts>=? AND ts<?",new String[]{kind,""+start,""+end},null,null,max>0?"ts DESC,id DESC":"ts ASC,id ASC",max>0?String.valueOf(max):null)){while(c.moveToNext()){try{String encrypted=c.getString(2);String clear=open(encrypted);JSONObject x=new JSONObject(clear);put(x,"ts",c.getLong(1));result.add(x);if(!encrypted.startsWith("v2.")&&migration.size()<24){try{migration.add(new String[]{c.getString(0),encrypted,seal(clear)});}catch(Exception ignored){}}}catch(Exception e){pref(ctx).edit().putString("last_error","decrypt:"+e.getClass().getSimpleName()).apply();}}}catch(Exception e){pref(ctx).edit().putString("last_error","read:"+e.getClass().getSimpleName()).apply();}if(!migration.isEmpty()){SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{for(String[] row:migration)db.execSQL("UPDATE events SET payload=? WHERE id=? AND payload=?",new Object[]{row[2],row[0],row[1]});db.setTransactionSuccessful();}catch(Exception e){pref(ctx).edit().putString("last_error","legacy_rewrap:"+e.getClass().getSimpleName()).apply();}finally{db.endTransaction();}}if(max>0)Collections.reverse(result);return result;}
+    List<JSONObject> latest(String kind,long start,long end,int max){checkReadBound(max);try{return readBound(kind,start,end,max,false);}catch(LocalReadException impossible){return Collections.emptyList();}}
+    List<JSONObject> latestStrict(String kind,long start,long end,int max)throws LocalReadException{checkReadBound(max);return readBound(kind,start,end,max,true);}
+    private static void checkReadBound(int max){if(max<1||max>1000)throw new IllegalArgumentException("invalid read bound");}
+    private synchronized List<JSONObject> readBound(String kind,long start,long end,int max,boolean strict)throws LocalReadException{List<JSONObject> result=new ArrayList<>();List<String[]> migration=new ArrayList<>();try(Cursor c=getReadableDatabase().query("events",new String[]{"id","ts","payload"},"kind=? AND ts>=? AND ts<?",new String[]{kind,""+start,""+end},null,null,max>0?"ts DESC,id DESC":"ts ASC,id ASC",max>0?String.valueOf(max):null)){while(c.moveToNext()){try{String encrypted=c.getString(2);String clear=open(encrypted);JSONObject x=new JSONObject(clear);put(x,"ts",c.getLong(1));result.add(x);if(!strict&&!encrypted.startsWith("v2.")&&migration.size()<24){try{migration.add(new String[]{c.getString(0),encrypted,seal(clear)});}catch(Exception ignored){}}}catch(Exception e){pref(ctx).edit().putString("last_error","decrypt:"+e.getClass().getSimpleName()).apply();if(strict)throw new LocalReadException();}}}catch(LocalReadException e){throw e;}catch(Exception e){pref(ctx).edit().putString("last_error","read:"+e.getClass().getSimpleName()).apply();if(strict)throw new LocalReadException();}if(!migration.isEmpty()){SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{for(String[] row:migration)db.execSQL("UPDATE events SET payload=? WHERE id=? AND payload=?",new Object[]{row[2],row[0],row[1]});db.setTransactionSuccessful();}catch(Exception e){pref(ctx).edit().putString("last_error","legacy_rewrap:"+e.getClass().getSimpleName()).apply();}finally{db.endTransaction();}}if(max>0)Collections.reverse(result);return result;}
     /** Coverage metadata needs timestamps/counts only, never encrypted payloads. */
     static final class RangeStats {
         final long count,first,last;
@@ -115,23 +124,37 @@ final class Store extends SQLiteOpenHelper {
             if(getWritableDatabase().insertWithOnConflict("events",null,v,SQLiteDatabase.CONFLICT_REPLACE)!=-1)pref(ctx).edit().putLong("dashboard_updated_ms",System.currentTimeMillis()).putString("dashboard_updated_day",day(dayStart)).apply();
         }catch(Exception e){pref(ctx).edit().putString("last_error","dashboard_cache:"+e.getClass().getSimpleName()).apply();}
     }
-    synchronized JSONObject dashboard(long dayStart){
-        String date=day(dayStart);JSONObject best=null;
+    JSONObject dashboard(long dayStart){try{return dashboardRead(dayStart,false);}catch(LocalReadException impossible){return null;}}
+    JSONObject dashboardStrict(long dayStart)throws LocalReadException{return dashboardRead(dayStart,true);}
+    private static boolean validDashboard(JSONObject data){
+        return data!=null&&data.has("period_start_ms")&&data.has("period_end_ms")&&data.optJSONObject("usage")!=null
+            &&data.optLong("period_end_ms",-1)>=data.optLong("period_start_ms",0);
+    }
+    private synchronized JSONObject dashboardRead(long dayStart,boolean strict)throws LocalReadException{
+        String date=day(dayStart);JSONObject best=null;boolean unreadable=false;
         try(Cursor c=getReadableDatabase().rawQuery("SELECT payload FROM events WHERE id=?",new String[]{"dashboard-"+date})){
-            if(c.moveToFirst())best=new JSONObject(open(c.getString(0)));
-        }catch(Exception e){pref(ctx).edit().putString("last_error","dashboard_read:"+e.getClass().getSimpleName()).apply();}
+            if(c.moveToFirst()){
+                best=new JSONObject(open(c.getString(0)));
+                if(strict&&!validDashboard(best)){unreadable=true;best=null;}
+            }
+        }catch(Exception e){unreadable=true;pref(ctx).edit().putString("last_error","dashboard_read:"+e.getClass().getSimpleName()).apply();}
         // Old APKs persisted all report envelopes, including acknowledged ones. Read a bounded
         // set only if a current cache does not already supply this day's reports.
         if(best!=null)return best;
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT payload FROM outbox WHERE day=? AND kind IN ('daily','snapshot') ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END,created DESC LIMIT 12",new String[]{date,"daily-"+date})){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,payload FROM outbox WHERE day=? AND kind IN ('daily','snapshot') ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END,created DESC,id DESC LIMIT 12",new String[]{date,"daily-"+date})){
             while(c.moveToNext()){
+                String id=c.getString(0);
+                // Connection receipts have never represented a dashboard.
+                if(id.startsWith("handshake-"))continue;
                 try{
-                    JSONObject data=new JSONObject(open(c.getString(0))).optJSONObject("data");
+                    JSONObject data=new JSONObject(open(c.getString(1))).optJSONObject("data");
+                    if(strict&&!validDashboard(data)){unreadable=true;continue;}
                     if(data==null||!data.has("period_start_ms")||!data.has("period_end_ms")||!data.has("usage"))continue;
                     if(best==null||data.optLong("period_end_ms")>best.optLong("period_end_ms"))best=data;
-                }catch(Exception ignored){}
+                }catch(Exception e){unreadable=true;pref(ctx).edit().putString("last_error","dashboard_history:"+e.getClass().getSimpleName()).apply();}
             }
-        }catch(Exception e){pref(ctx).edit().putString("last_error","dashboard_history:"+e.getClass().getSimpleName()).apply();}
+        }catch(Exception e){unreadable=true;pref(ctx).edit().putString("last_error","dashboard_history:"+e.getClass().getSimpleName()).apply();}
+        if(strict&&best==null&&unreadable)throw new LocalReadException();
         return best;
     }
 
