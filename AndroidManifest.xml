@@ -1,6 +1,7 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.observatory.probe" android:versionCode="5" android:versionName="0.4.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.observatory.probe.release" android:versionCode="6" android:versionName="0.5.0">
  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="30"/>
  <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
  <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
@@ -13,10 +14,12 @@
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
  <application android:label="Observatory" android:icon="@drawable/icon" android:theme="@style/AppTheme" android:allowBackup="false" android:usesCleartextTraffic="false" android:supportsRtl="true">
- <activity android:name=".ProbeActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
- <service android:name=".SignalListener" android:label="Observatory notification statistics" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
- <service android:name=".CollectorJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
- <service android:name=".MotionService" android:exported="false" android:foregroundServiceType="location"/>
- <receiver android:name=".BootReceiver" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>
+ <activity android:name="dev.observatory.probe.ProbeActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+ <service android:name="dev.observatory.probe.SignalListener" android:label="Observatory notification statistics" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
+ <service android:name="dev.observatory.probe.CollectorJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
+ <service android:name="dev.observatory.probe.MotionService" android:exported="false" android:foregroundServiceType="location"/>
+ <receiver android:name="dev.observatory.probe.BootReceiver" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>
+ <service android:name="dev.observatory.probe.UpdateCheckJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
+ <provider android:name="dev.observatory.probe.UpdateFileProvider" android:authorities="dev.observatory.probe.release.updates" android:exported="false" android:grantUriPermissions="true"/>
  </application>
 </manifest>
