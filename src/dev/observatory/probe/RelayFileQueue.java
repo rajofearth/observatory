@@ -74,6 +74,7 @@ final class RelayFileQueue {
         }
         transport.commit(t.id());write(new File(t.dir,"committed"),RelayCrypto.bytes("committed"));
     }
+    static void markCommitted(Transfer t)throws IOException{write(new File(t.dir,"committed"),RelayCrypto.bytes("committed"));}
     static void acceptReceipt(Transfer t,RelayCrypto.Peer recipient,JSONObject receipt,String signature)throws Exception{
         if(receipt.getInt("v")!=1||!t.id().equals(receipt.getString("id"))||!t.to().equals(recipient.id)||!recipient.id.equals(receipt.getString("to"))
              ||!RelayCrypto.hash(RelayCrypto.bytes(RelayCrypto.canonical(t.manifest))).equals(receipt.getString("manifest_sha256"))
