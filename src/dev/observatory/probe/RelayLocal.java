@@ -22,6 +22,23 @@ final class RelayLocal {
         String sealed=pref(c).getString("registry",null),fp=pref(c).getString("owner_fp",null);
         return sealed==null||fp==null?null:RelayRegistry.parse(new JSONObject(Store.get(c).open(sealed)),fp,pref(c).getLong("registry_version",0));
     }
+    static RelayPairing.Offer pending(Context c)throws Exception{
+        String sealed=pref(c).getString("pair_offer",null);return sealed==null?null:RelayPairing.offer(new JSONObject(Store.get(c).open(sealed)),System.currentTimeMillis());
+    }
+    static synchronized RelayPairing.Candidate beginPair(Context c,RelayPairing.Offer offer,String confirmed)throws Exception{
+        if(registry(c)!=null)throw new SecurityException("This phone already has an owner");
+        RelayCrypto.Identity i=create(c);RelayPairing.Candidate candidate=RelayPairing.candidate(offer,i,confirmed,System.currentTimeMillis());
+        if(!pref(c).edit().putString("pair_offer",Store.get(c).seal(offer.signed.toString())).putString("pair_candidate",Store.get(c).seal(candidate.request.toString())).putString("pair_candidate_fp",candidate.fingerprint).commit())throw new IOException("Could not save invitation");return candidate;
+    }
+    static RelayPairing.Candidate pendingCandidate(Context c)throws Exception{
+        if(pending(c)==null)return null;String sealed=pref(c).getString("pair_candidate",null),fp=pref(c).getString("pair_candidate_fp",null);
+        return sealed==null||fp==null?null:new RelayPairing.Candidate(new JSONObject(Store.get(c).open(sealed)),fp);
+    }
+    static synchronized RelayRegistry finishPair(Context c,JSONObject signed)throws Exception{
+        RelayPairing.Offer o=pending(c);RelayCrypto.Identity i=identity(c);if(o==null||i==null)throw new SecurityException("Start a new verified invitation");
+        RelayPairing.approval(o,i,signed,System.currentTimeMillis());RelayRegistry r=importRegistry(c,signed,o.fingerprint);
+        pref(c).edit().remove("pair_offer").remove("pair_candidate").remove("pair_candidate_fp").commit();return r;
+    }
     static synchronized RelayRegistry importRegistry(Context c,JSONObject envelope,String fingerprint)throws Exception{
         RelayCrypto.Identity local=identity(c);if(local==null)throw new IOException("Create your phone identity first.");
         RelayRegistry old=registry(c);
