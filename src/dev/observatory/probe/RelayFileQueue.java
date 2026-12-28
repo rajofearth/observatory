@@ -21,7 +21,15 @@ final class RelayFileQueue {
         boolean committed(){return new File(dir,"committed").isFile();}
         byte[] chunk(int i)throws IOException{return read(new File(dir,i+".bin"),RelayCrypto.CHUNK+16);}
     }
-    static String name(String value){if(value==null||value.trim().isEmpty())return "Shared file";String s=value.replaceAll("[\\\\/\\p{Cntrl}]","_").trim();return s.length()>180?s.substring(0,180):s;}
+    static String name(String value){
+        if(value==null||value.trim().isEmpty())return "Shared file";
+        String s=value.replaceAll("[\\\\/\\p{Cntrl}<>:\"|?*\u202a-\u202e\u2066-\u2069]","_").trim().replaceAll("[. ]+$","");
+        if(s.isEmpty()||s.equals(".")||s.equals(".."))s="Shared file";
+        String lower=s.toLowerCase(Locale.ROOT);
+        if(lower.matches("(con|prn|aux|nul|com[1-9]|lpt[1-9])(\\..*)?")||lower.equals(".receive.lock")||lower.startsWith(".observatory-")||lower.startsWith(".incoming-"))s="_"+s;
+        while(s.length()>0&&RelayCrypto.bytes(s).length>240)s=s.substring(0,s.offsetByCodePoints(s.length(),-1));
+        s=s.replaceAll("[. ]+$","");return s.isEmpty()?"Shared file":s;
+    }
     static String mime(String value){return value!=null&&value.matches("[A-Za-z0-9.+_-]+/[A-Za-z0-9.+_-]+")&&value.length()<=100?value:"application/octet-stream";}
     private static void write(File file,byte[] bytes)throws IOException{try(FileOutputStream out=new FileOutputStream(file)){out.write(bytes);out.getFD().sync();}}
     private static byte[] read(File f,int max)throws IOException{
