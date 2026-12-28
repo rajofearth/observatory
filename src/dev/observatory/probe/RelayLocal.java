@@ -39,6 +39,19 @@ final class RelayLocal {
         RelayPairing.approval(o,i,signed,System.currentTimeMillis());RelayRegistry r=importRegistry(c,signed,o.fingerprint);
         pref(c).edit().remove("pair_offer").remove("pair_candidate").remove("pair_candidate_fp").commit();return r;
     }
+    static RelayEndpoint endpoint(Context c)throws Exception{
+        String sealed=pref(c).getString("relay_endpoint",null);RelayRegistry r=registry(c);RelayCrypto.Identity i=identity(c);
+        if(sealed==null||r==null||i==null)return null;r.own(i);
+        return RelayEndpoint.parse(new JSONObject(Store.get(c).open(sealed)),r,System.currentTimeMillis());
+    }
+    static synchronized RelayEndpoint installEndpoint(Context c,JSONObject signed)throws Exception{
+        RelayRegistry r=registry(c);RelayCrypto.Identity i=identity(c);if(r==null||i==null)throw new SecurityException("Pair first");r.own(i);
+        RelayEndpoint next=RelayEndpoint.parse(signed,r,System.currentTimeMillis());
+        long previous=pref(c).getLong("relay_endpoint_issued",0);if(next.issued<previous)throw new SecurityException("Endpoint rollback");
+        String stored=pref(c).getString("relay_endpoint",null);
+        if(next.issued==previous&&stored!=null&&!RelayCrypto.canonical(new JSONObject(Store.get(c).open(stored))).equals(RelayCrypto.canonical(signed)))throw new SecurityException("Conflicting endpoint");
+        if(!pref(c).edit().putString("relay_endpoint",Store.get(c).seal(signed.toString())).putLong("relay_endpoint_issued",next.issued).commit())throw new IOException("Could not save endpoint");return next;
+    }
     static synchronized RelayRegistry importRegistry(Context c,JSONObject envelope,String fingerprint)throws Exception{
         RelayCrypto.Identity local=identity(c);if(local==null)throw new IOException("Create your phone identity first.");
         RelayRegistry old=registry(c);
