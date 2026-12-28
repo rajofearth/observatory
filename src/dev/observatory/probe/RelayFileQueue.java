@@ -75,10 +75,18 @@ final class RelayFileQueue {
         transport.commit(t.id());write(new File(t.dir,"committed"),RelayCrypto.bytes("committed"));
     }
     static void markCommitted(Transfer t)throws IOException{write(new File(t.dir,"committed"),RelayCrypto.bytes("committed"));}
-    static void acceptReceipt(Transfer t,RelayCrypto.Peer recipient,JSONObject receipt,String signature)throws Exception{
+    static boolean verifiedReceipt(Transfer t,RelayCrypto.Peer peer){
+        if(!t.accepted()||peer==null)return false;
+        try{JSONObject signed=new JSONObject(new String(read(new File(t.dir,"receipt.json"),16384),java.nio.charset.StandardCharsets.UTF_8));
+            checkReceipt(t,peer,signed.getJSONObject("receipt"),signed.getString("receipt_sig"));return true;}catch(Exception e){return false;}
+    }
+    private static void checkReceipt(Transfer t,RelayCrypto.Peer recipient,JSONObject receipt,String signature)throws Exception{
         if(receipt.getInt("v")!=1||!t.id().equals(receipt.getString("id"))||!t.to().equals(recipient.id)||!recipient.id.equals(receipt.getString("to"))
              ||!RelayCrypto.hash(RelayCrypto.bytes(RelayCrypto.canonical(t.manifest))).equals(receipt.getString("manifest_sha256"))
              ||receipt.getLong("received_ms")<=0||!RelayCrypto.verify(recipient.signing,"OBS1-RECEIPT",receipt,signature))throw new SecurityException("Receipt mismatch");
+    }
+    static void acceptReceipt(Transfer t,RelayCrypto.Peer recipient,JSONObject receipt,String signature)throws Exception{
+        checkReceipt(t,recipient,receipt,signature);
         // Receipt itself is durable. Payload retained locally; deletion/retention is a separate user policy.
         File p=new File(t.dir,"receipt.partial"),f=new File(t.dir,"receipt.json");write(p,RelayCrypto.bytes(new JSONObject().put("receipt",receipt).put("receipt_sig",signature).toString()));Files.move(p.toPath(),f.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
     }

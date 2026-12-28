@@ -7,7 +7,7 @@ import java.util.List;
 /** Native worker-side relay entry point. Only available to the isolated loopback QA harness.
  * A future owner-approved TLS channel can replace the fixture factory, not these identity/destination checks.
  */
-final class RelayMobileSession {
+final class RelayMobileSession implements RelayTransferActivity.Connection {
     private final Context app;private final RelayRegistry registry;private final RelayCrypto.Identity identity;private final RelayHttp http;private final File receipts;private final RelayEndpoint endpoint;
     private RelayMobileSession(Context c,Integer port)throws Exception{
         app=c.getApplicationContext();registry=RelayLocal.registry(app);identity=RelayLocal.identity(app);
@@ -25,10 +25,10 @@ final class RelayMobileSession {
         if(!RelayCrypto.canonical(r.signed).equals(RelayCrypto.canonical(registry.signed)))throw new SecurityException("Registry changed");
         r.own(i);if(endpoint!=null){RelayEndpoint current=RelayLocal.endpoint(app);if(current==null||!RelayCrypto.canonical(current.signed).equals(RelayCrypto.canonical(endpoint.signed)))throw new SecurityException("Relay endpoint changed");}
     }
-    List<RelayIncoming.Item> inbox()throws Exception{return http.inbox();}
-    RelayIncoming.Meta metadata(RelayIncoming.Item i)throws Exception{checkCurrent();return RelayIncoming.metadata(i,identity);}
-    boolean retry(RelayFileQueue.Transfer t,RelayFileQueue.Progress p)throws Exception{checkCurrent();return http.sendOrPoll(t,p);}
-    void saveFile(RelayIncoming.Item i,Intent approvedTree,RelayFileQueue.Progress progress)throws Exception{
+    public List<RelayIncoming.Item> inbox()throws Exception{return http.inbox();}
+    public RelayIncoming.Meta metadata(RelayIncoming.Item i)throws Exception{checkCurrent();return RelayIncoming.metadata(i,identity);}
+    public boolean retry(RelayFileQueue.Transfer t,RelayFileQueue.Progress p)throws Exception{checkCurrent();return http.sendOrPoll(t,p);}
+    public void saveFile(RelayIncoming.Item i,Intent approvedTree,RelayFileQueue.Progress progress)throws Exception{
         checkCurrent();RelaySafDestination dest=approvedTree==null?null:new RelaySafDestination(app,approvedTree);
         RelayIncoming.receive(i,identity,registry,receipts,dest,(item,index)->{checkCurrent();return http.read(item,index);},http::acknowledge,progress);
     }
