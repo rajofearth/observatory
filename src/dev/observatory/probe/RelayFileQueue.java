@@ -17,6 +17,7 @@ final class RelayFileQueue {
         int chunks(){return manifest.optJSONArray("chunks").length();}
         long ciphertextBytes(){long sum=0;JSONArray a=manifest.optJSONArray("chunks");for(int i=0;i<a.length();i++)sum+=a.optJSONObject(i).optLong("size");return sum;}
         boolean accepted(){return new File(dir,"receipt.json").isFile();}
+        boolean payloadRemoved(){return new File(dir,"payload-removed").isFile();}
         boolean committed(){return new File(dir,"committed").isFile();}
         byte[] chunk(int i)throws IOException{return read(new File(dir,i+".bin"),RelayCrypto.CHUNK+16);}
     }
@@ -79,6 +80,12 @@ final class RelayFileQueue {
         if(!t.accepted()||peer==null)return false;
         try{JSONObject signed=new JSONObject(new String(read(new File(t.dir,"receipt.json"),16384),java.nio.charset.StandardCharsets.UTF_8));
             checkReceipt(t,peer,signed.getJSONObject("receipt"),signed.getString("receipt_sig"));return true;}catch(Exception e){return false;}
+    }
+    /** Explicit post-receipt retention action. Never touches original or destination files. */
+    static synchronized void removeAcknowledgedPayload(Transfer t,RelayCrypto.Peer recipient)throws Exception{
+        if(!verifiedReceipt(t,recipient))throw new SecurityException("Verified recipient receipt required");
+        for(int i=0;i<t.chunks();i++){File f=new File(t.dir,i+".bin");if(f.exists()&&!f.delete())throw new IOException("Could not remove all encrypted chunks");}
+        write(new File(t.dir,"payload-removed"),RelayCrypto.bytes("confirmed"));
     }
     private static void checkReceipt(Transfer t,RelayCrypto.Peer recipient,JSONObject receipt,String signature)throws Exception{
         if(receipt.getInt("v")!=1||!t.id().equals(receipt.getString("id"))||!t.to().equals(recipient.id)||!recipient.id.equals(receipt.getString("to"))
