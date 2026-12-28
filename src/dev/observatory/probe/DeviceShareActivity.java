@@ -37,11 +37,11 @@ public final class DeviceShareActivity extends Activity {
         if(choices.isEmpty()){ui.add(body,ui.text("No approved receiving devices",16,ui.ink,true),18);ui.add(body,ui.text("Pair a device in Observatory first. Nothing has been read or sent.",13,ui.muted,false),6);
             ui.add(body,ui.button("Open device setup",true,()->{startActivity(new Intent(this,DeviceHubActivity.class));finish();}),12);
         }else{ui.add(body,ui.text("Choose a destination",16,ui.ink,true),18);for(RelayRegistry.Device d:choices){ui.add(body,ui.button(d.peer.name+" · "+d.kind,false,()->confirm(d)),8);}
-            ui.add(body,ui.text("This lab queues encrypted files locally. A live device transport is not connected.",13,ui.muted,false),10);}
+            ui.add(body,ui.text("Encrypted files stay queued until you send or retry them from Transfers.",13,ui.muted,false),10);}
         ui.add(body,ui.button("Cancel",false,this::finish),10);
     }
     private void confirm(RelayRegistry.Device d){
-        new AlertDialog.Builder(this).setTitle("Send to "+d.peer.name+"?").setMessage("Encrypt the selected content for this device and keep it in the local pending queue. No live transfer will be attempted in this lab.")
+        new AlertDialog.Builder(this).setTitle("Send to "+d.peer.name+"?").setMessage("Encrypt the selected content for this approved device. Use Transfers to send over the owner-approved connection or retry later.")
             .setNegativeButton("Cancel",null).setPositiveButton("Encrypt & queue",(a,b)->stage(d)).show();
     }
     private void stage(RelayRegistry.Device d){
@@ -54,12 +54,12 @@ public final class DeviceShareActivity extends Activity {
             File root=new File(getFilesDir(),"device-transfers");if(files.isEmpty()){try(InputStream in=new ByteArrayInputStream(RelayCrypto.bytes(sharedText))){RelayFileQueue.stage(root,in,"Shared text.txt","text/plain","file",self,target.peer,this::progress);}count++;}
             else for(Uri u:files){try(InputStream in=getContentResolver().openInputStream(u)){if(in==null)throw new IOException("File access unavailable.");RelayFileQueue.stage(root,in,label(u),getContentResolver().getType(u),"file",self,target.peer,this::progress);}count++;}
         }catch(Exception e){err="Some selected content could not be queued. Existing encrypted transfers remain intact.";}
-        final int queued=count;final String failure=err;runOnUiThread(()->{if(!alive)return;staging=false;sheet.setCancelable(true);body.removeAllViews();ui.add(body,ui.text(queued>0?"Encrypted and queued":"Nothing queued",22,ui.ink,true),0);ui.add(body,ui.text(queued+" pending transfer"+(queued==1?"":"s")+(failure.isEmpty()?". Live transport not connected.":". "+failure),14,ui.muted,false),8);ui.add(body,ui.button("View transfers",true,()->{startActivity(new Intent(this,DeviceHubActivity.class).putExtra("tab",2));finish();}),14);ui.add(body,ui.button("Done",false,this::finish),8);if(queued>0)notifyQueued(queued);});});
+        final int queued=count;final String failure=err;runOnUiThread(()->{if(!alive)return;staging=false;sheet.setCancelable(true);body.removeAllViews();ui.add(body,ui.text(queued>0?"Encrypted and queued":"Nothing queued",22,ui.ink,true),0);ui.add(body,ui.text(queued+" pending transfer"+(queued==1?"":"s")+(failure.isEmpty()?". Open Transfers to send or retry.":". "+failure),14,ui.muted,false),8);ui.add(body,ui.button("View transfers",true,()->{startActivity(new Intent(this,RelayTransferActivity.class));finish();}),14);ui.add(body,ui.button("Done",false,this::finish),8);if(queued>0)notifyQueued(queued);});});
     }
     private void progress(long bytes){runOnUiThread(()->{if(alive&&staging&&state!=null)state.setText(DeviceUi.size(bytes)+" encrypted · processing selected file");});}
     private void notifyQueued(int n){try{NotificationManager m=getSystemService(NotificationManager.class);NotificationChannel ch=new NotificationChannel("observatory_transfers","Device transfers",NotificationManager.IMPORTANCE_LOW);ch.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);m.createNotificationChannel(ch);
         Intent open=new Intent(this,DeviceHubActivity.class).putExtra("tab",2);PendingIntent p=PendingIntent.getActivity(this,7460,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        int icon=getResources().getIdentifier("ic_observatory_status","drawable",getPackageName());m.notify(7460,new Notification.Builder(this,ch.getId()).setSmallIcon(icon==0?android.R.drawable.stat_sys_upload:icon).setContentTitle("Transfer queued").setContentText(n+" encrypted file(s) pending connection").setContentIntent(p).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build());
+        int icon=getResources().getIdentifier("ic_observatory_status","drawable",getPackageName());m.notify(7460,new Notification.Builder(this,ch.getId()).setSmallIcon(icon==0?android.R.drawable.stat_sys_upload:icon).setContentTitle("Transfer queued").setContentText(n+" encrypted file(s) pending send or retry").setContentIntent(p).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build());
         }catch(Exception ignored){}}
     @Override protected void onDestroy(){alive=false;worker.shutdown();super.onDestroy();}
 }
