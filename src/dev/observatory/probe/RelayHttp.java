@@ -10,12 +10,14 @@ final class RelayHttp implements RelayFileQueue.Transport {
     private static final int MAX_WIRE=4_300_000;
     private final URL url;private final RelayCrypto.Identity local;private final RelayRegistry registry;private final Gate gate;
     interface Gate {void verify()throws Exception;}
-    private RelayHttp(int port,RelayCrypto.Identity i,RelayRegistry r,Gate g)throws Exception{
-        if(port<1||port>65535)throw new IllegalArgumentException("Port");
-        url=new URL("http://127.0.0.1:"+port+"/api/relay");local=i;registry=r;gate=g;r.own(i);
+    private RelayHttp(URL endpoint,RelayCrypto.Identity i,RelayRegistry r,Gate g)throws Exception{
+        url=endpoint;local=i;registry=r;gate=g;r.own(i);
         if(!r.ownerId.equals(i.peer.identity))throw new SecurityException("Owner mismatch");
     }
-    static RelayHttp loopbackForTests(int port,RelayCrypto.Identity i,RelayRegistry r,Gate g)throws Exception{return new RelayHttp(port,i,r,g);}
+    static RelayHttp loopbackForTests(int port,RelayCrypto.Identity i,RelayRegistry r,Gate g)throws Exception{if(port<1||port>65535)throw new IllegalArgumentException("Port");return new RelayHttp(new URL("http://127.0.0.1:"+port+"/api/relay"),i,r,g);}
+    static RelayHttp approved(RelayEndpoint channel,RelayCrypto.Identity i,RelayRegistry r,Gate g)throws Exception{
+        RelayEndpoint verified=RelayEndpoint.parse(channel.signed,r,System.currentTimeMillis());return new RelayHttp(verified.url(),i,r,g);
+    }
     static byte[] bounded(InputStream source,int max)throws IOException{
         if(source==null)throw new IOException("Missing stream");
         try(InputStream in=source;ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n,total=0;while((n=in.read(b))!=-1){if(n==0)continue;total+=n;if(total>max)throw new IOException("Wire size");out.write(b,0,n);}return out.toByteArray();}
