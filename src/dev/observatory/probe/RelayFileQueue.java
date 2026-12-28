@@ -23,6 +23,7 @@ final class RelayFileQueue {
     }
     static String name(String value){
         if(value==null||value.trim().isEmpty())return "Shared file";
+        if(value.length()>240){int end=240;if(Character.isHighSurrogate(value.charAt(end-1)))end--;value=value.substring(0,end);}
         String s=value.replaceAll("[\\\\/\\p{Cntrl}<>:\"|?*\u202a-\u202e\u2066-\u2069]","_").trim().replaceAll("[. ]+$","");
         if(s.isEmpty()||s.equals(".")||s.equals(".."))s="Shared file";
         String lower=s.toLowerCase(Locale.ROOT);

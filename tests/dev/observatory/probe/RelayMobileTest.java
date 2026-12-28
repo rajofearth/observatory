@@ -43,6 +43,7 @@ final class RelayMobileTest {
         require(Arrays.equals(output.toByteArray(),RelayCrypto.unb64(f.getString("expected_plaintext_b64"))),"Node ciphertext interoperability");
         require(RelayCrypto.hash(output.toByteArray()).equals(meta.getString("plaintext_sha256")),"metadata digest");Arrays.fill(key,(byte)0);
         require(RelayCrypto.verify(receiver.peer.signing,"OBS1-RECEIPT",f.getJSONObject("receipt"),f.getString("receipt_sig")),"Node receipt signature");
+        require(RelayFileQueue.name("CON.txt").equals("_CON.txt")&&RelayFileQueue.name("unsafe:a|b.png").equals("unsafe_a_b.png")&&RelayCrypto.bytes(RelayFileQueue.name(String.join("",Collections.nCopies(200,"Δ")))).length<=240,"portable bounded names");
         File root=Files.createTempDirectory("relay-mobile-test").toFile();byte[] data=new byte[RelayCrypto.CHUNK+97];new Random(42).nextBytes(data);
         RelayFileQueue.Transfer transfer=RelayFileQueue.stage(root,new ByteArrayInputStream(data),"fixture/one.bin","application/octet-stream","file",sender,receiver.peer,null);
         require(transfer.chunks()==2&&RelayFileQueue.list(root).size()==1,"durable staged chunks");require(!RelayCrypto.canonical(transfer.manifest).contains("fixture/one"),"name encrypted");
