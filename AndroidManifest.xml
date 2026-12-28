@@ -21,6 +21,11 @@
  <service android:name="dev.observatory.probe.SignalListener" android:label="Observatory notification statistics" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
  <service android:name="dev.observatory.probe.CollectorJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
  <activity android:name="dev.observatory.probe.AudioJournalActivity" android:exported="false"/>
+ <activity android:name="dev.observatory.probe.DeviceHubActivity" android:exported="false"/>
+ <activity android:name="dev.observatory.probe.DeviceShareActivity" android:exported="true" android:label="Send to devices">
+  <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
+  <intent-filter><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
+ </activity>
  <service android:name="dev.observatory.probe.AudioJournalService" android:exported="false" android:foregroundServiceType="microphone"/>
  <service android:name="dev.observatory.probe.AudioSyncJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
  <service android:name="dev.observatory.probe.MotionService" android:exported="false" android:foregroundServiceType="location"/>
