@@ -51,7 +51,8 @@ public final class RelayTransferActivity extends Activity {
         for(RelayFileQueue.Transfer t:queue){LinearLayout card=ui.card(body,8);RelayRegistry.Device peer=registry==null?null:registry.devices.get(t.to());
             ui.add(card,ui.text(peer==null?"Paired device":peer.peer.name,16,ui.ink,true),0);
             boolean accepted=peer!=null&&RelayFileQueue.verifiedReceipt(t,peer.peer);
-            ui.add(card,ui.text(DeviceUi.size(t.ciphertextBytes())+" · "+(accepted?"Verified receipt":t.committed()?"Awaiting recipient":"Queued locally"),13,ui.muted,false),6);
+            ui.add(card,ui.text(DeviceUi.size(t.ciphertextBytes())+" · "+(accepted?(t.payloadRemoved()?"Verified receipt · local copy removed":"Verified receipt"):t.committed()?"Awaiting recipient":"Queued locally"),13,ui.muted,false),6);
+            if(accepted&&!t.payloadRemoved()){Button remove=ui.button("Remove encrypted copy",false,()->removeCopy(t));remove.setEnabled(!busy);ui.add(card,remove,8);}
             if(!accepted){Button go=ui.button(t.committed()?"Check receipt":"Retry transfer",true,()->retry(t));go.setEnabled(connected&&!busy);ui.add(card,go,8);}
         }
         LinearLayout incoming=ui.card(body,16);ui.add(incoming,ui.text("Incoming",18,ui.ink,true),0);
@@ -60,6 +61,12 @@ public final class RelayTransferActivity extends Activity {
         else if(inbox.isEmpty())ui.add(incoming,ui.text(inboxChecked?"No verified incoming files in current page.":"Check for files from approved devices.",13,ui.muted,false),8);
         for(Incoming x:inbox){LinearLayout row=ui.card(body,8);ui.add(row,ui.text(x.meta.name,16,ui.ink,true),0);ui.add(row,ui.text(x.item.sender.peer.name+" · "+DeviceUi.size(x.meta.length),13,ui.muted,false),6);
             boolean hasReceipt=new File(new File(getFilesDir(),"device-incoming-receipts"),x.item.id()+".json").isFile();Button save=ui.button(hasReceipt?"Retry signed receipt":"Save to folder",true,()->{if(hasReceipt)receive(x,null);else choose(x);});save.setEnabled(connected&&!busy);ui.add(row,save,8);}
+    }
+    private void removeCopy(RelayFileQueue.Transfer t){
+        if(busy)return;new AlertDialog.Builder(this).setTitle("Remove encrypted copy?").setMessage("The recipient's signed receipt is verified. Remove this phone's encrypted transfer copy only; keep the original file, recipient copy and signed receipt.")
+            .setNegativeButton("Keep copy",null).setPositiveButton("Remove copy",(d,w)->{busy=true;show("Removing acknowledged encrypted copy…");render();worker.submit(()->{
+                String msg;try{RelayRegistry r=RelayLocal.registry(this);RelayRegistry.Device peer=r==null?null:r.devices.get(t.to());if(peer==null)throw new SecurityException("Receipt peer unavailable");RelayFileQueue.removeAcknowledgedPayload(t,peer.peer);msg="Encrypted copy removed. Signed receipt retained.";}catch(Exception e){msg="Could not remove all encrypted chunks. Original file and signed receipt were not changed.";}
+                final String m=msg;runOnUiThread(()->{if(alive){busy=false;show(m);reload();}});});}).show();
     }
     private void retry(RelayFileQueue.Transfer t){
         if(busy||!connected)return;busy=true;show("Preparing encrypted transfer…");render();

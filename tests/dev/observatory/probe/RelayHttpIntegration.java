@@ -24,6 +24,7 @@ public final class RelayHttpIntegration {
         try{
             byte[] data=new byte[RelayCrypto.CHUNK+97];new Random(51).nextBytes(data);
             RelayFileQueue.Transfer t=RelayFileQueue.stage(new File(root,"queue"),new ByteArrayInputStream(data),"Synthetic Unicode Δ.bin","application/octet-stream","file",sender,receiver.peer,null);
+            try{RelayFileQueue.removeAcknowledgedPayload(t,receiver.peer);throw new AssertionError("Deleted before ACK");}catch(SecurityException expected){}
             send.reserve(t.manifest,t.signature);send.chunk(t.id(),0,t.chunk(0));require(send.present(t.id()).equals(Collections.singleton(0)),"partial status");require(recv.inbox().isEmpty(),"uncommitted invisible");
             require(!send.sendOrPoll(t,null)&&t.committed()&&!t.accepted(),"commit awaiting receipt");require(send.present(t.id()).size()==2,"resumed exact chunks");
             List<RelayIncoming.Item> inbox=recv.inbox();require(inbox.size()==1&&inbox.get(0).id().equals(t.id()),"actual inbox");RelayIncoming.Item item=inbox.get(0);
@@ -39,6 +40,7 @@ public final class RelayHttpIntegration {
             require(dest.file.lastModified()==mtime&&dest.opens==1,"ACK recovery without duplicate write");
             require(send.sendOrPoll(t,null)&&t.accepted()&&recv.inbox().isEmpty(),"Backend receipt verified, inbox empty");
             require(new File(t.dir,"0.bin").isFile(),"Encrypted spool retained");
+            RelayFileQueue.removeAcknowledgedPayload(t,receiver.peer);require(t.payloadRemoved()&&!new File(t.dir,"0.bin").exists()&&RelayFileQueue.verifiedReceipt(t,receiver.peer)&&Arrays.equals(data,Files.readAllBytes(dest.file.toPath())),"Explicit retention removes only acknowledged encrypted copy");
             System.out.println("Actual Node loopback signed reserve/partial resume/commit/inbox/verified read/no overwrite/exact destination/lost ACK recovery/signed receipt: PASS");
         }finally{Files.walk(root.toPath()).sorted(Comparator.reverseOrder()).forEach(p->{try{Files.delete(p);}catch(Exception ignored){}});}
     }
