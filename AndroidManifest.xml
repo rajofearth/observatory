@@ -13,11 +13,16 @@
  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+ <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+ <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
  <application android:label="Observatory" android:icon="@drawable/icon" android:theme="@style/AppTheme" android:allowBackup="false" android:usesCleartextTraffic="false" android:supportsRtl="true">
  <activity android:name="dev.observatory.probe.ProbeActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
  <service android:name="dev.observatory.probe.SignalListener" android:label="Observatory notification statistics" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
  <service android:name="dev.observatory.probe.CollectorJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
+ <activity android:name="dev.observatory.probe.AudioJournalActivity" android:exported="false"/>
+ <service android:name="dev.observatory.probe.AudioJournalService" android:exported="false" android:foregroundServiceType="microphone"/>
+ <service android:name="dev.observatory.probe.AudioSyncJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
  <service android:name="dev.observatory.probe.MotionService" android:exported="false" android:foregroundServiceType="location"/>
  <receiver android:name="dev.observatory.probe.BootReceiver" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>
  <service android:name="dev.observatory.probe.UpdateCheckJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
