@@ -59,8 +59,8 @@ public final class DeviceShareActivity extends Activity {
     }
     private void progress(long bytes){runOnUiThread(()->{if(alive&&staging&&state!=null)state.setText(DeviceUi.size(bytes)+" encrypted · processing selected file");});}
     private void notifyQueued(int n){try{NotificationManager m=getSystemService(NotificationManager.class);NotificationChannel ch=new NotificationChannel("observatory_transfers","Device transfers",NotificationManager.IMPORTANCE_LOW);ch.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);m.createNotificationChannel(ch);
-        Intent open=new Intent(this,DeviceHubActivity.class).putExtra("tab",2);PendingIntent p=PendingIntent.getActivity(this,7460,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        int icon=getResources().getIdentifier("ic_observatory_status","drawable",getPackageName());m.notify(7460,new Notification.Builder(this,ch.getId()).setSmallIcon(icon==0?android.R.drawable.stat_sys_upload:icon).setContentTitle("Transfer queued").setContentText(n+" encrypted file(s) pending send or retry").setContentIntent(p).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build());
+        Intent open=new Intent(this,RelayTransferActivity.class);PendingIntent p=PendingIntent.getActivity(this,7460,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        int icon=getResources().getIdentifier("ic_observatory_status","drawable",getPackageName());m.notify(7460,new Notification.Builder(this,ch.getId()).setSmallIcon(icon==0?android.R.drawable.stat_sys_upload:icon).setContentTitle("Device transfers").setContentText(n+" encrypted file(s) awaiting verified delivery").setContentIntent(p).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build());
         }catch(Exception ignored){}}
     @Override protected void onDestroy(){alive=false;worker.shutdown();super.onDestroy();}
 }
