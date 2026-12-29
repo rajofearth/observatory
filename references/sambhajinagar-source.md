@@ -2,7 +2,7 @@
 
 Importable public OpenStreetMap basemap for Observatory. It contains approximately 5.5 × 6.3 km of the central city, including the public Deogiri College/Station Road vicinity.
 
-**Import:** Put `Sambhajinagar-City-Centre.json.gz` in Downloads on your phone. In Observatory open Steps & route → Load offline map region → choose the .json.gz file. That's it. Do not extract the .gz. It works offline afterward.
+**Original separately importable public pack (now embedded automatically in this app revision):** Put `Sambhajinagar-City-Centre.json.gz` in Downloads on your phone. In Observatory open Steps & route → Load offline map region → choose the .json.gz file. That's it. Do not extract the .gz. It works offline afterward.
 
 **Coverage:** Latitude 19.842–19.892° N, longitude 75.290–75.350° E. 5,143 ways, 27,964 points, 159,866 compressed bytes; real roads, paths, green areas and mapped waterways. Not the whole city, not every building/road, and no guarantee it covers a particular person's recorded route. If your route extends outside the map region, Observatory shows a GPS-only trace rather than inventing streets. Routes are not snapped to roads.
 
