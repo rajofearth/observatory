@@ -1,38 +1,9 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.observatory.probe.release" android:versionCode="7" android:versionName="0.5.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.observatory.probe.unified.physicalqa" android:versionCode="1" android:versionName="0.5.1-relay-physicalqa">
  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="30"/>
  <uses-permission android:name="android.permission.INTERNET"/>
- <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
- <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
- <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
- <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
- <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
- <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
- <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
- <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>
- <uses-permission android:name="android.permission.READ_CALL_LOG"/>
- <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
- <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
- <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
- <uses-permission android:name="android.permission.RECORD_AUDIO"/>
- <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
- <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
- <application android:label="Observatory" android:icon="@drawable/icon" android:theme="@style/AppTheme" android:allowBackup="false" android:usesCleartextTraffic="false" android:supportsRtl="true">
- <activity android:name="dev.observatory.probe.ProbeActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
- <service android:name="dev.observatory.probe.SignalListener" android:label="Observatory notification statistics" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
- <service android:name="dev.observatory.probe.CollectorJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
- <activity android:name="dev.observatory.probe.AudioJournalActivity" android:exported="false"/>
- <activity android:name="dev.observatory.probe.DeviceHubActivity" android:exported="false"/>
- <activity android:name="dev.observatory.probe.RelayPairActivity" android:exported="false"/>
+ <application android:label="Observatory Relay QA" android:icon="@drawable/icon" android:theme="@style/AppTheme" android:allowBackup="false" android:debuggable="true" android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/relay_qa_network" android:supportsRtl="true">
+ <activity android:name="dev.observatory.probe.RelayQaActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
  <activity android:name="dev.observatory.probe.RelayTransferActivity" android:exported="false"/>
- <activity android:name="dev.observatory.probe.DeviceShareActivity" android:exported="true" android:label="Send to devices">
-  <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
-  <intent-filter><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
- </activity>
- <service android:name="dev.observatory.probe.AudioJournalService" android:exported="false" android:foregroundServiceType="microphone"/>
- <service android:name="dev.observatory.probe.AudioSyncJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
- <service android:name="dev.observatory.probe.MotionService" android:exported="false" android:foregroundServiceType="location"/>
- <receiver android:name="dev.observatory.probe.BootReceiver" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>
- <service android:name="dev.observatory.probe.UpdateCheckJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
- <provider android:name="dev.observatory.probe.UpdateFileProvider" android:authorities="dev.observatory.probe.release.updates" android:exported="false" android:grantUriPermissions="true"/>
+ <activity android:name="dev.observatory.probe.DeviceShareActivity" android:exported="false"/>
  </application>
 </manifest>

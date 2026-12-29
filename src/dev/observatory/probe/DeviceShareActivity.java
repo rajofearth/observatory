@@ -27,7 +27,7 @@ public final class DeviceShareActivity extends Activity {
         sheet.show();Window w=sheet.getWindow();if(w!=null){w.setBackgroundDrawableResource(android.R.color.transparent);w.setLayout(-1,-2);w.setGravity(Gravity.BOTTOM);}
         if(files.isEmpty()&&(sharedText==null||sharedText.isEmpty())){ui.add(body,ui.text("Nothing to send",22,ui.ink,true),0);ui.add(body,ui.text("Choose up to 16 files or a text share in another app.",13,ui.muted,false),6);ui.add(body,ui.button("Close",false,this::finish),12);return;}
         ui.add(body,ui.text("Send to devices",22,ui.ink,true),0);state=ui.text("Finding approved devices…",14,ui.muted,false);ui.add(body,state,8);
-        worker.submit(()->{for(Uri uri:files)selectedNames.add(label(uri));List<RelayRegistry.Device> dest=Collections.emptyList();String error="";try{identity=RelayLocal.identity(this);registry=RelayLocal.registry(this);if(identity!=null&&registry!=null){dest=registry.destinations(identity);try{connected=RelayLocal.endpoint(this)!=null;}catch(Exception ignored){connected=false;}}}catch(Exception e){error="Device registry unavailable.";}final List<RelayRegistry.Device> choices=dest;final String fail=error;runOnUiThread(()->{if(!alive)return;renderChoices(choices,fail);});});
+        worker.submit(()->{for(Uri uri:files)selectedNames.add(label(uri));List<RelayRegistry.Device> dest=Collections.emptyList();String error="";try{identity=RelayLocal.identity(this);registry=RelayLocal.registry(this);if(identity!=null&&registry!=null){dest=registry.destinations(identity);try{connected=RelayQaActivity.ready(this);}catch(Exception ignored){connected=false;}}}catch(Exception e){error="Device registry unavailable.";}final List<RelayRegistry.Device> choices=dest;final String fail=error;runOnUiThread(()->{if(!alive)return;renderChoices(choices,fail);});});
     }
     private void addUri(Uri uri){if(uri!=null&&"content".equals(uri.getScheme())&&!files.contains(uri)&&files.size()<16)files.add(uri);}
     private String label(Uri uri){try(Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return RelayFileQueue.name(c.getString(0));}catch(Exception ignored){}return "Shared file";}
@@ -35,7 +35,7 @@ public final class DeviceShareActivity extends Activity {
         state.setText(error.isEmpty()?(files.isEmpty()?"Shared text":files.size()+" selected "+(files.size()==1?"file":"files")):error);
         for(String name:selectedNames)ui.add(body,ui.text(name,12,ui.muted,false),4);
         if(choices.isEmpty()){ui.add(body,ui.text("No approved receiving devices",16,ui.ink,true),18);ui.add(body,ui.text("Pair a device in Observatory first. Nothing has been read or sent.",13,ui.muted,false),6);
-            ui.add(body,ui.button("Open device setup",true,()->{startActivity(new Intent(this,DeviceHubActivity.class));finish();}),12);
+            ui.add(body,ui.button("Open device setup",true,()->{startActivity(new Intent(this,RelayQaActivity.class));finish();}),12);
         }else{ui.add(body,ui.text("Choose a destination",16,ui.ink,true),18);for(RelayRegistry.Device d:choices){ui.add(body,ui.button(d.peer.name+" · "+d.kind,false,()->confirm(d)),8);}
             ui.add(body,ui.text("Encrypted files are sent only over an owner-approved connection; otherwise they stay queued.",13,ui.muted,false),10);}
         ui.add(body,ui.button("Cancel",false,this::finish),10);

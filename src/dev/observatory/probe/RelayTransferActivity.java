@@ -38,13 +38,13 @@ public final class RelayTransferActivity extends Activity {
     private void reload(){
         if(!alive)return;worker.submit(()->{
             List<RelayFileQueue.Transfer> list=Collections.emptyList();RelayRegistry r=null;boolean ready=false;String error="";
-            try{list=RelayFileQueue.list(new File(getFilesDir(),"device-transfers"));r=RelayLocal.registry(this);ready=RelayLocal.endpoint(this)!=null;}catch(Exception e){error="Owner-approved connection unavailable. Queue retained.";}
+            try{list=RelayFileQueue.list(new File(getFilesDir(),"device-transfers"));r=RelayLocal.registry(this);ready=RelayQaActivity.ready(this);}catch(Exception e){error="Owner-approved connection unavailable. Queue retained.";}
             final List<RelayFileQueue.Transfer> rows=list;final RelayRegistry rr=r;final boolean ok=ready;final String fail=error;
             runOnUiThread(()->{if(!alive)return;queue=rows;registry=rr;connected=ok;if(!fail.isEmpty()&&notice.isEmpty())notice=fail;render();});
         });
     }
     private void render(){
-        if(!alive)return;body.removeAllViews();message.setText(notice.isEmpty()?(connected?"Owner-approved relay configured.":"Offline · no approved relay connection."):notice);
+        if(!alive)return;body.removeAllViews();message.setText(notice.isEmpty()?(connected?"Synthetic USB-loopback relay configured.":"Offline · no approved relay connection."):notice);
         LinearLayout outgoing=ui.card(body,0);ui.add(outgoing,ui.text("Outgoing",18,ui.ink,true),0);
         ui.add(outgoing,ui.text("Encrypted copies stay here until you choose a retention policy. A server commit is not proof of delivery.",13,ui.muted,false),7);
         if(queue.isEmpty())ui.add(outgoing,ui.text("No queued transfers.",14,ui.muted,false),12);
@@ -57,7 +57,7 @@ public final class RelayTransferActivity extends Activity {
         }
         LinearLayout incoming=ui.card(body,16);ui.add(incoming,ui.text("Incoming",18,ui.ink,true),0);
         Button check=ui.button("Check incoming files",connected,()->refreshInbox());check.setEnabled(connected&&!busy);ui.add(incoming,check,8);
-        if(!connected){ui.add(incoming,ui.text("Pair with your owner device and import its signed relay descriptor first.",13,ui.muted,false),8);ui.add(incoming,ui.button("Open device pairing",false,()->startActivity(new Intent(this,RelayPairActivity.class))),10);}
+        if(!connected){ui.add(incoming,ui.text("Initialize the synthetic fixture on the QA home screen.",13,ui.muted,false),8);ui.add(incoming,ui.button("Open QA home",false,()->startActivity(new Intent(this,RelayQaActivity.class))),10);}
         else if(inbox.isEmpty())ui.add(incoming,ui.text(inboxChecked?"No verified incoming files in current page.":"Check for files from approved devices.",13,ui.muted,false),8);
         for(Incoming x:inbox){LinearLayout row=ui.card(body,8);ui.add(row,ui.text(x.meta.name,16,ui.ink,true),0);ui.add(row,ui.text(x.item.sender.peer.name+" · "+DeviceUi.size(x.meta.length),13,ui.muted,false),6);
             boolean hasReceipt=new File(new File(getFilesDir(),"device-incoming-receipts"),x.item.id()+".json").isFile();Button save=ui.button(hasReceipt?"Retry signed receipt":"Save to folder",true,()->{if(hasReceipt)receive(x,null);else choose(x);});save.setEnabled(connected&&!busy);ui.add(row,save,8);}
