@@ -25,7 +25,30 @@ final class MediaBrowseStore {
         final String scope;final long at;final MediaBrowseProtocol.Catalog catalog;final Map<String,Uri> handles;
         Snapshot(String scope,long at,MediaBrowseProtocol.Catalog catalog,Map<String,Uri> handles){this.scope=scope;this.at=at;this.catalog=catalog;this.handles=Collections.unmodifiableMap(handles);}
     }
-    private static Snapshot cached;
+    private static final int MAX_DEPTH=16,MAX_HANDLES=4096,MAX_CACHED_FOLDERS=8;
+    private static final class Node{
+        final Uri uri;final String parent;final boolean folder;final int depth;
+        Node(Uri uri,String parent,boolean folder,int depth){this.uri=uri;this.parent=parent;this.folder=folder;this.depth=depth;}
+    }
+    // Never persist document IDs in an export, or crawl recursively. Handles must be discovered by explicit list requests.
+    private static final Map<String,Node> discovered=new HashMap<>();
+    private static final LinkedHashMap<String,Snapshot> caches=new LinkedHashMap<>(8,.75f,true);
+    private static String activeScope;
+    private static void reset(){discovered.clear();caches.clear();activeScope=null;}
+    private static void activate(Scope s){if(!s.grant.id.equals(activeScope)){reset();activeScope=s.grant.id;}}
+    private static Uri root(Scope s){return DocumentsContract.buildDocumentUriUsingTree(s.tree,DocumentsContract.getTreeDocumentId(s.tree));}
+    private static String cacheKey(String folder){return folder==null?"":folder;}
+    private static Node checked(Context c,Scope s,String id,boolean folder)throws Exception{
+        current(c,s);Node n=discovered.get(id);if(n==null||n.folder!=folder)throw new FileNotFoundException("Unknown scoped handle; list from root again");
+        Node cur=n;int steps=0;Uri base=root(s);
+        while(true){if(++steps>MAX_DEPTH+1)throw new SecurityException("Folder depth exceeded");
+            Node parent=cur.parent==null?null:discovered.get(cur.parent);
+            if(cur.parent!=null&&(parent==null||!parent.folder||parent.depth!=cur.depth-1))throw new SecurityException("Unknown parent");
+            Uri parentUri=parent==null?base:parent.uri;
+            if(cur.uri.equals(parentUri)||!DocumentsContract.isChildDocument(c.getContentResolver(),parentUri,cur.uri))throw new SecurityException("Outside granted folder");
+            if(parent==null)break;cur=parent;
+        }return n;
+    }
     private static SharedPreferences pref(Context c){return c.getSharedPreferences(PREF,Context.MODE_PRIVATE);}
     static Intent picker(){return new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION).putExtra(Intent.EXTRA_LOCAL_ONLY,true);}
     static boolean allowedTree(Uri u){return u!=null&&MediaBrowseProtocol.localTree(u.getScheme(),u.getAuthority(),DocumentsContract.isTreeUri(u));}
@@ -44,14 +67,15 @@ final class MediaBrowseStore {
         return s;
     }
     /** User confirmation must precede invocation; only read grant is retained. One scope at a time. */
-    static synchronized Scope create(Context c,Intent approved,String desktop,boolean thumbnail,boolean range)throws Exception{
+    static synchronized Scope create(Context c,Intent approved,String desktop,boolean thumbnail,boolean range)throws Exception{return create(c,approved,desktop,thumbnail,range,false);}
+    static synchronized Scope create(Context c,Intent approved,String desktop,boolean thumbnail,boolean range,boolean navigate)throws Exception{
         if(approved==null||(approved.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0||!allowedTree(approved.getData()))throw new SecurityException("Choose a local read-only folder");
         if(pref(c).contains("scope"))throw new SecurityException("Revoke the previous scope first");
         RelayRegistry r=RelayLocal.registry(c);RelayCrypto.Identity i=RelayLocal.identity(c);if(r==null||i==null)throw new SecurityException("Pair owner device first");
         RelayRegistry.Device self=r.own(i),d=r.devices.get(desktop);if(!self.send||!self.receive||d==null||d.revoked||!d.send||!d.receive||!"desktop".equals(d.kind)||d.peer.id.equals(i.peer.id))throw new SecurityException("Approved desktop required");
         Uri tree=approved.getData();c.getContentResolver().takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);
         if(!readGranted(c,tree))throw new SecurityException("Read grant unavailable");
-        long now=System.currentTimeMillis();Set<String> ops=new TreeSet<>();ops.add("list");if(thumbnail)ops.add("thumbnail");if(range)ops.add("range");
+        long now=System.currentTimeMillis();Set<String> ops=new TreeSet<>();ops.add("list");if(thumbnail)ops.add("thumbnail");if(range)ops.add("range");if(navigate)ops.add("navigate");
         MediaBrowseProtocol.Grant g=new MediaBrowseProtocol.Grant(RelayCrypto.newId(),i.peer.id,desktop,"Shared media folder",now,now+MediaBrowseProtocol.GRANT_MS,ops);
         byte[] secret=RelayCrypto.random(32);JSONObject j=new JSONObject().put("scope",g.id).put("from",g.from).put("to",g.to).put("label",g.label).put("issued_ms",g.issued).put("expires_ms",g.expires).put("ops",new JSONArray(ops)).put("tree",tree.toString()).put("secret",RelayCrypto.b64(secret));
         try{if(!pref(c).edit().putString("scope",Store.get(c).seal(j.toString())).remove("requests").commit())throw new IOException("Could not save local grant");return new Scope(g,tree,secret);}
@@ -60,7 +84,7 @@ final class MediaBrowseStore {
     static boolean hasStored(Context c){return pref(c).contains("scope");}
     static synchronized void revoke(Context c)throws Exception{
         String saved=pref(c).getString("scope",null);Uri tree=null;if(saved!=null)try{tree=decode(new JSONObject(Store.get(c).open(saved))).tree;}catch(Exception ignored){}
-        if(!pref(c).edit().remove("scope").remove("requests").commit())throw new IOException("Could not revoke");cached=null;
+        if(!pref(c).edit().remove("scope").remove("requests").commit())throw new IOException("Could not revoke");reset();
         if(tree!=null)try{c.getContentResolver().releasePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
     }
     static Scope current(Context c,Scope expected)throws Exception{
@@ -74,28 +98,55 @@ final class MediaBrowseStore {
     }
     private static final String[] PROJECTION={DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE,DocumentsContract.Document.COLUMN_SIZE,DocumentsContract.Document.COLUMN_LAST_MODIFIED};
     private static MediaBrowseProtocol.Entry row(Cursor cur,Scope s,Uri u)throws Exception{
-        String mime=cur.getString(2);if(mime==null||!mime.matches("(image|video)/[A-Za-z0-9.+_-]+"))return null;
+        String mime=cur.getString(2);boolean nav=s.grant.ops.contains("navigate"),folder=DocumentsContract.Document.MIME_TYPE_DIR.equals(mime);
+        if(folder?!nav:mime==null||!mime.matches("(image|video)/[A-Za-z0-9.+_-]+"))return null;
         Long bytes=cur.isNull(3)||cur.getLong(3)<0?null:cur.getLong(3),modified=cur.isNull(4)||cur.getLong(4)<=0?null:cur.getLong(4);
-        return new MediaBrowseProtocol.Entry(MediaBrowseProtocol.opaqueId(s.secret,u.toString()),RelayFileQueue.name(cur.getString(1)),mime,bytes,modified,s.grant.ops.contains("thumbnail"));
+        return new MediaBrowseProtocol.Entry(MediaBrowseProtocol.opaqueId(s.secret,u.toString()),RelayFileQueue.name(cur.getString(1)),folder?"inode/directory":mime,folder?null:bytes,modified,!folder&&s.grant.ops.contains("thumbnail"),nav?(folder?"folder":"media"):null);
     }
-    static synchronized Snapshot snapshot(Context c,Scope scope,boolean refresh)throws Exception{
-        current(c,scope);long now=System.currentTimeMillis();if(!refresh&&cached!=null&&cached.scope.equals(scope.grant.id)&&now-cached.at>=0&&now-cached.at<CACHE_MS)return cached;
-        Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(scope.tree,DocumentsContract.getTreeDocumentId(scope.tree));
-        List<MediaBrowseProtocol.Entry> entries=new ArrayList<>();Map<String,Uri> handles=new HashMap<>();
+    static synchronized Snapshot snapshot(Context c,Scope scope,boolean refresh)throws Exception{return snapshot(c,scope,null,refresh);}
+    static synchronized Snapshot snapshot(Context c,Scope scope,String folder,boolean refresh)throws Exception{
+        current(c,scope);activate(scope);boolean navigate=scope.grant.ops.contains("navigate");
+        if(folder!=null&&!navigate)throw new SecurityException("Folder navigation not granted");
+        Node parent=folder==null?null:checked(c,scope,folder,true);int depth=parent==null?0:parent.depth;
+        if(depth>=MAX_DEPTH)throw new SecurityException("Maximum folder depth");
+        Uri dir=parent==null?root(scope):parent.uri;
+        if(parent!=null){MediaBrowseProtocol.Entry row=actual(c,scope,dir);if(!"folder".equals(row.kind)||!folder.equals(row.id))throw new SecurityException("Folder unavailable");}
+        long now=System.currentTimeMillis();String k=cacheKey(folder);Snapshot cached=caches.get(k);
+        if(!refresh&&cached!=null&&now-cached.at>=0&&now-cached.at<CACHE_MS)return cached;
+        Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(scope.tree,DocumentsContract.getDocumentId(dir));
+        List<MediaBrowseProtocol.Entry> entries=new ArrayList<>();Map<String,Uri> handles=new HashMap<>();Map<String,Node> newNodes=new HashMap<>();
         try(Cursor cur=c.getContentResolver().query(children,PROJECTION,(android.os.Bundle)null,null)){
             if(cur==null)throw new IOException("Folder unavailable");int n=0;while(cur.moveToNext()){
                 if(++n>MediaBrowseProtocol.MAX_SCAN_ROWS)throw new IOException("Choose a smaller folder");
                 String local=cur.getString(0);if(local==null)continue;Uri u=DocumentsContract.buildDocumentUriUsingTree(scope.tree,local);
-                MediaBrowseProtocol.Entry e=row(cur,scope,u);if(e==null)continue;if(entries.size()>=MediaBrowseProtocol.MAX_ITEMS)throw new IOException("Choose a smaller folder");entries.add(e);handles.put(e.id,u);
+                if(u.equals(dir)||u.equals(root(scope)))throw new SecurityException("Folder cycle");
+                MediaBrowseProtocol.Entry e=row(cur,scope,u);if(e==null)continue;
+                if(entries.size()>=MediaBrowseProtocol.MAX_ITEMS)throw new IOException("Choose a smaller folder");
+                Node next=new Node(u,folder,"folder".equals(e.kind),depth+1),old=discovered.get(e.id);
+                if(old!=null&&(!Objects.equals(old.parent,folder)||!old.uri.equals(u)||old.folder!=next.folder))throw new SecurityException("Folder alias or moved handle; reopen sharing");
+                if(newNodes.put(e.id,next)!=null)throw new SecurityException("Duplicate handle");
+                entries.add(e);handles.put(e.id,u);
             }
         }
-        current(c,scope);cached=new Snapshot(scope.grant.id,now,new MediaBrowseProtocol.Catalog(entries,scope.secret),handles);return cached;
+        int additional=0;for(String id:newNodes.keySet())if(!discovered.containsKey(id))additional++;
+        if(discovered.size()+additional>MAX_HANDLES)throw new IOException("Scope handle limit; reopen sharing");
+        current(c,scope);if(folder!=null)checked(c,scope,folder,true);
+        // Catalog construction validates duplicates before installing new graph nodes.
+        Snapshot next=new Snapshot(scope.grant.id,now,new MediaBrowseProtocol.Catalog(entries,scope.secret,navigate,folder),handles);
+        discovered.putAll(newNodes);caches.put(k,next);
+        while(caches.size()>MAX_CACHED_FOLDERS){Iterator<String> it=caches.keySet().iterator();it.next();it.remove();}
+        return next;
+    }
+    static synchronized Snapshot snapshotForItem(Context c,Scope scope,String id)throws Exception{
+        current(c,scope);activate(scope);
+        if(!scope.grant.ops.contains("navigate"))return snapshot(c,scope,null,false);
+        Node n=checked(c,scope,id,false);return snapshot(c,scope,n.parent,false);
     }
     private static MediaBrowseProtocol.Entry actual(Context c,Scope s,Uri u)throws Exception{
         current(c,s);try(Cursor cur=c.getContentResolver().query(u,PROJECTION,(android.os.Bundle)null,null)){if(cur==null||!cur.moveToFirst())throw new FileNotFoundException("Media unavailable");MediaBrowseProtocol.Entry e=row(cur,s,u);if(e==null)throw new FileNotFoundException("Not scoped media");return e;}
     }
     private static Uri selected(Context c,Scope s,Snapshot ss,String id,String rev)throws Exception{
-        ss.catalog.item(id,rev);Uri u=ss.handles.get(id);if(u==null)throw new FileNotFoundException("Unknown media");Uri root=DocumentsContract.buildDocumentUriUsingTree(s.tree,DocumentsContract.getTreeDocumentId(s.tree));if(!DocumentsContract.isChildDocument(c.getContentResolver(),root,u))throw new SecurityException("Outside granted tree");if(!actual(c,s,u).revision.equals(rev))throw new SecurityException("Media revision changed");return u;
+        ss.catalog.item(id,rev);Uri u=ss.handles.get(id);if(u==null)throw new FileNotFoundException("Unknown media");synchronized(MediaBrowseStore.class){current(c,s);activate(s);Node n=checked(c,s,id,false);if(!n.uri.equals(u))throw new SecurityException("Stale handle");}if(!actual(c,s,u).revision.equals(rev))throw new SecurityException("Media revision changed");return u;
     }
     static JSONObject thumbnail(Context c,Scope s,Snapshot ss,String id,String rev)throws Exception{
         if(!s.grant.ops.contains("thumbnail"))throw new SecurityException("Thumbnail disabled");Uri u=selected(c,s,ss,id,rev);

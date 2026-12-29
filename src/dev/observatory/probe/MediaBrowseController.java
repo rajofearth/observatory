@@ -60,7 +60,9 @@ final class MediaBrowseController {
     }
     private JSONObject result(JSONObject request)throws Exception{
         MediaBrowseStore.current(app,scope);if(System.currentTimeMillis()>=request.getLong("expires_ms"))throw new SecurityException("Request expired");String op=request.getString("op"),status="ok";JSONObject a=request.getJSONObject("args"),data=new JSONObject();
-        try{MediaBrowseStore.Snapshot snapshot=MediaBrowseStore.snapshot(app,scope,"list".equals(op)&&a.isNull("cursor"));
+        try{boolean list="list".equals(op);
+            if(list&&a.has("folder_id")&&!scope.grant.ops.contains("navigate"))throw new SecurityException("Folder navigation not granted");
+            MediaBrowseStore.Snapshot snapshot=list?MediaBrowseStore.snapshot(app,scope,a.isNull("folder_id")?null:a.getString("folder_id"),a.isNull("cursor")):MediaBrowseStore.snapshotForItem(app,scope,a.getString("item_id"));
             if("list".equals(op))data=snapshot.catalog.page(a.isNull("cursor")?null:a.getString("cursor"),a.getInt("limit"));
             else if("thumbnail".equals(op))data=MediaBrowseStore.thumbnail(app,scope,snapshot,a.getString("item_id"),a.getString("revision"));
             else data=MediaBrowseStore.range(app,scope,snapshot,a.getString("item_id"),a.getString("revision"),a.getLong("offset"),a.getInt("length"));
