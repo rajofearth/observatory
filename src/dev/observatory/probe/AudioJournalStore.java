@@ -93,6 +93,11 @@ final class AudioJournalStore {
             if(!raw.delete())throw new IOException("Protected but private staging cleanup failed");
         }finally{if(temp.exists())temp.delete();}
     }
+    static void markAutoFinalized(Context c,String clip,String scope)throws Exception{
+        if(!RelayCrypto.uuid(scope)||!file(c,clip,".oaj").isFile())throw new SecurityException("Finalized clip only");
+        JSONObject m=readMeta(c,clip);if(m.optLong("duration_ms",0)<=0||m.optBoolean("queued",false))throw new SecurityException("Finalized local clip only");
+        m.put("auto_delivery_grant_id",scope);writeMeta(c,clip,m);syncDirectory(dir(c));
+    }
     private static void syncDirectory(File dir)throws Exception{
         java.io.FileDescriptor fd=android.system.Os.open(dir.getAbsolutePath(),android.system.OsConstants.O_RDONLY,0);
         try{android.system.Os.fsync(fd);}finally{android.system.Os.close(fd);}

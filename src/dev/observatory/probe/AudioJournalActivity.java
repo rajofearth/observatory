@@ -18,8 +18,8 @@ import org.json.*;
 public final class AudioJournalActivity extends Activity {
     private static final int MIC_REQUEST=611,EXPORT_REQUEST=612;
     private final Handler h=new Handler(Looper.getMainLooper());private final ExecutorService io=Executors.newSingleThreadExecutor();
-    private DeviceUi ui;private LinearLayout root,list,peerCard,peerRows;private TextView status,timer,transfer;
-    private CheckBox captureConsent,shareConsent;private Button primary;
+    private DeviceUi ui;private LinearLayout root,list,peerCard,peerRows;private TextView status,timer,transfer,autoStatus;
+    private CheckBox captureConsent,shareConsent,autoConsent;private Button primary,autoStop;private boolean autoActive=false;
     private boolean alive=true,visible=false,loading=false,operation=false,lastBusy=false;
     private final int DANGER=0xffb54d40;
     private String selectedExport,selectedPeer="",state="",notice="";
@@ -35,15 +35,20 @@ public final class AudioJournalActivity extends Activity {
         timer=ui.text("00:00:00",46,ui.ink,false);timer.setFontFeatureSettings("tnum");ui.add(card,timer,9);
         ui.add(card,ui.text("Manual recording · up to 2 hours · protected one-minute clips",13,ui.muted,false),7);
         captureConsent=check("Everyone being recorded has agreed, including lecturers.");ui.add(card,captureConsent,10);
+        autoConsent=check("Automatically deliver this session’s finalized clips to the selected desktop.");ui.add(card,autoConsent,4);
+        ui.add(card,ui.text("Optional · off by default. Delivery can continue after recording stops, for up to 24 hours. Stop delivery separately at any time.",12,ui.muted,false),4);
+        autoConsent.setOnCheckedChangeListener((v,x)->controls());
         primary=ui.button("Start recording",true,this::toggle);ui.add(card,primary,10);
         ui.add(card,ui.text("A visible microphone notification always provides Stop. Recording stops during calls or when permissions are withdrawn.",12,ui.muted,false),6);
         captureConsent.setOnCheckedChangeListener((v,x)->controls());
         peerCard=ui.card(root,16);ui.add(peerCard,ui.text("Paired delivery",18,ui.ink,true),0);
-        ui.add(peerCard,ui.text("Choose one approved desktop. Nothing is sent automatically; locally protected recordings remain until you choose to share.",13,ui.muted,false),6);
+        ui.add(peerCard,ui.text("Choose one approved desktop. Sharing is manual unless you explicitly opt in before starting a recording session.",13,ui.muted,false),6);
         peerRows=ui.col();ui.add(peerCard,peerRows,8);
-        shareConsent=check("I have permission to share the selected recording session with this desktop.");
-        ui.add(peerCard,shareConsent,7);shareConsent.setOnCheckedChangeListener((v,x)->renderSessions());
+        shareConsent=check("I have permission to share this recording session with the selected desktop.");
+        ui.add(peerCard,shareConsent,7);shareConsent.setOnCheckedChangeListener((v,x)->{controls();renderSessions();});
         transfer=ui.text("Opening approved devices…",13,ui.muted,false);ui.add(peerCard,transfer,9);
+        autoStatus=ui.text("Automatic delivery off",13,ui.ink,true);ui.add(peerCard,autoStatus,8);
+        autoStop=ui.button("Stop automatic delivery",false,()->{AudioAutoJob.stop(this);autoActive=false;autoConsent.setChecked(false);shareConsent.setChecked(false);refresh();load();});ui.add(peerCard,autoStop,5);autoStop.setVisibility(View.GONE);
         ui.add(peerCard,ui.button("Manage paired devices",false,()->startActivity(new Intent(this,RelayPairActivity.class))),8);
         ui.add(peerCard,ui.button("Open transfers",false,()->startActivity(new Intent(this,RelayTransferActivity.class))),6);
         ui.add(root,ui.text("Recording sessions",20,ui.ink,true),20);
@@ -51,29 +56,31 @@ public final class AudioJournalActivity extends Activity {
         list=ui.col();ui.add(root,list,3);refresh();load();
     }
     private CheckBox check(String s){CheckBox b=new CheckBox(this);b.setText(s);b.setTextColor(ui.ink);b.setTextSize(14);b.setButtonTintList(ColorStateList.valueOf(ui.green));b.setMinHeight(ui.dp(48));return b;}
-    private void controls(){if(primary==null)return;boolean busy=AudioJournalService.busy;captureConsent.setEnabled(!busy&&!operation);shareConsent.setEnabled(!busy&&!operation);primary.setEnabled(!operation&&(busy||captureConsent.isChecked()));primary.setAlpha(primary.isEnabled()?1f:.48f);primary.setText(busy?"Stop recording":"Start recording");primary.setBackground(ui.rounded(busy?DANGER:ui.green,12));for(int i=0;i<peerRows.getChildCount();i++)peerRows.getChildAt(i).setEnabled(!busy&&!operation);}
+    private void controls(){if(primary==null)return;boolean busy=AudioJournalService.busy;captureConsent.setEnabled(!busy&&!operation);shareConsent.setEnabled(!busy&&!operation);autoConsent.setEnabled(!busy&&!operation&&!autoActive);primary.setEnabled(!operation&&(busy||captureConsent.isChecked()&&(!autoConsent.isChecked()||!autoActive&&!selectedPeer.isEmpty()&&shareConsent.isChecked())));if(autoStop!=null)autoStop.setVisibility(autoActive?View.VISIBLE:View.GONE);primary.setAlpha(primary.isEnabled()?1f:.48f);primary.setText(busy?"Stop recording":"Start recording");primary.setBackground(ui.rounded(busy?DANGER:ui.green,12));for(int i=0;i<peerRows.getChildCount();i++)peerRows.getChildAt(i).setEnabled(!busy&&!operation);}
     private void refresh(){boolean busy=AudioJournalService.busy;status.setText(AudioJournalService.status);status.setTextColor(busy?DANGER:ui.muted);long t=AudioJournalService.startedElapsed==0?AudioJournalService.lastSessionElapsed/1000:Math.max(0,SystemClock.elapsedRealtime()-AudioJournalService.startedElapsed)/1000;
         timer.setText(String.format(Locale.ROOT,"%02d:%02d:%02d",t/3600,t/60%60,t%60));controls();
-        String next=AudioJournalService.activeId+"|"+AudioJournalService.status+"|"+busy;
-        if(!next.equals(state)){state=next;if(lastBusy&&!busy){captureConsent.setChecked(false);shareConsent.setChecked(false);}lastBusy=busy;load();}
+        if(autoStatus!=null)autoStatus.setText(AudioAutoJob.status);
+        String next=AudioJournalService.activeId+"|"+AudioJournalService.status+"|"+busy+"|"+AudioAutoJob.status;
+        if(!next.equals(state)){state=next;if(lastBusy&&!busy){captureConsent.setChecked(false);shareConsent.setChecked(false);autoConsent.setChecked(false);}lastBusy=busy;load();}
     }
     private void toggle(){
         if(AudioJournalService.busy){startService(new Intent(this,AudioJournalService.class).setAction(AudioJournalService.STOP));return;}
         if(!captureConsent.isChecked()||operation||!visible||!hasWindowFocus())return;
+        if(autoConsent.isChecked()&&(autoActive||selectedPeer.isEmpty()||!shareConsent.isChecked())){toast("Select an approved desktop and sharing consent first.");return;}
         if(!AudioJournalService.permission(this,Manifest.permission.RECORD_AUDIO)||!AudioJournalService.permission(this,Manifest.permission.READ_PHONE_STATE)){requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO,Manifest.permission.READ_PHONE_STATE},MIC_REQUEST);return;}
         if(!AudioJournalService.visibleNotification(this)){toast("Enable Audio journal notifications before recording.");return;}
         if(AudioJournalService.inCall(this)){toast("Recording is unavailable during calls.");return;}
-        try{String permit=AudioJournalService.approveStart();startForegroundService(new Intent(this,AudioJournalService.class).setAction(AudioJournalService.START).putExtra(AudioJournalService.PERMIT,permit));primary.setEnabled(false);h.postDelayed(this::refresh,250);}
+        try{String permit=AudioJournalService.approveStart(autoConsent.isChecked()?selectedPeer:"");startForegroundService(new Intent(this,AudioJournalService.class).setAction(AudioJournalService.START).putExtra(AudioJournalService.PERMIT,permit));primary.setEnabled(false);h.postDelayed(this::refresh,250);}
         catch(Exception e){toast("Could not start the microphone.");}
     }
     @Override public void onRequestPermissionsResult(int code,String[] names,int[] grants){super.onRequestPermissionsResult(code,names,grants);if(code==MIC_REQUEST)toast("Tap Start recording again when ready. No recording started automatically.");}
     private void load(){if(loading||!alive)return;loading=true;String active=AudioJournalService.activeId;
-        io.submit(()->{List<Session> rows=new ArrayList<>();List<RelayRegistry.Device> devices=new ArrayList<>();String failure="";
+        io.submit(()->{List<Session> rows=new ArrayList<>();List<RelayRegistry.Device> devices=new ArrayList<>();String failure="";boolean activeDelivery=false;
             try{Map<String,Session> groups=new LinkedHashMap<>();for(AudioJournalStore.Clip clip:AudioJournalStore.clips(this,active)){JSONObject m=AudioJournalStore.readMeta(this,clip.id);String id=AudioJournalRelay.session(clip,m);Session s=groups.computeIfAbsent(id,Session::new);s.rows.add(new Row(clip,m));s.duration+=clip.durationMs;s.bytes+=clip.size;if(clip.protectedClip&&!clip.queued&&clip.durationMs>0&&clip.durationMs<=120000)s.eligible++;}rows.addAll(groups.values());}
             catch(Exception e){failure="Could not read protected local clips.";}
             try{RelayRegistry reg=RelayLocal.registry(this);RelayCrypto.Identity local=RelayLocal.identity(this);if(reg!=null&&local!=null)for(RelayRegistry.Device d:reg.devices.values())try{devices.add(AudioJournalProtocol.destination(reg,local,d.peer.id));}catch(SecurityException ignored){}}
             catch(Exception ignored){}
-            final String fail=failure;runOnUiThread(()->{loading=false;if(!alive)return;sessions=rows;peers=devices;renderPeers();if(!fail.isEmpty())notice=fail;transfer.setText(notice.isEmpty()?(peers.isEmpty()?"No approved desktop yet. Recordings remain local.":"Ready to select a session and desktop."):notice);renderSessions();controls();if(!active.equals(AudioJournalService.activeId))load();});
+            try{activeDelivery=AudioAutoState.current(this)!=null;}catch(Exception ignored){}final boolean delivery=activeDelivery;final String fail=failure;runOnUiThread(()->{loading=false;if(!alive)return;sessions=rows;peers=devices;autoActive=delivery;renderPeers();if(!fail.isEmpty())notice=fail;transfer.setText(notice.isEmpty()?(peers.isEmpty()?"No approved desktop yet. Recordings remain local.":"Ready to select a session and desktop."):notice);renderSessions();controls();if(!active.equals(AudioJournalService.activeId))load();});
         });
     }
     private void renderPeers(){peerRows.removeAllViews();boolean found=false;
@@ -105,7 +112,7 @@ public final class AudioJournalActivity extends Activity {
     private interface Op{String run()throws Exception;}
     private void run(Op action){operation=true;notice="Working with protected recordings…";transfer.setText(notice);controls();renderSessions();io.submit(()->{String s;try{s=action.run();}catch(Exception e){s="Operation interrupted. Protected recordings and encrypted queue retained.";}final String result=s;runOnUiThread(()->{if(!alive)return;operation=false;notice=result;transfer.setText(result);controls();load();});});}
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
-    @Override protected void onResume(){super.onResume();visible=true;h.removeCallbacks(ticker);h.post(ticker);load();}
+    @Override protected void onResume(){super.onResume();visible=true;AudioAutoJob.recoverOnOpen(this);h.removeCallbacks(ticker);h.post(ticker);load();}
     @Override protected void onPause(){visible=false;h.removeCallbacks(ticker);super.onPause();}
     @Override protected void onSaveInstanceState(Bundle s){super.onSaveInstanceState(s);s.putString("selected_export",selectedExport);}
     @Override protected void onDestroy(){alive=false;h.removeCallbacksAndMessages(null);io.shutdown();super.onDestroy();}
