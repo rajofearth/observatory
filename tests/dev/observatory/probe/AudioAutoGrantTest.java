@@ -23,6 +23,7 @@ final class AudioAutoGrantTest {
         ok(!g.allows(clip,desktop.peer.id,true)&&!g.allows(session,other.peer.id,true),"date/session/recipient scope");
         AudioAutoGrant restored=AudioAutoGrant.parse(g.json());restored.verify(current,phone,now+1);ok(restored.id.equals(g.id)&&restored.expires==now+86400000,"durable bounded consent");
         AudioAutoGrant ended=g.ended();ok(ended.ended&&ended.allows(session,desktop.peer.id,true),"mic stop permits only finalized approved clips");
+        ok(AudioAutoGrant.retryNeeded(0,1,2)&&AudioAutoGrant.retryNeeded(1,2,2)&&!AudioAutoGrant.retryNeeded(0,2,2),"last-finalized race or pending receipt requires retry");
         reject(()->g.verify(current,phone,now-1));reject(()->g.verify(current,phone,now+AudioAutoGrant.MAX_AGE));
         reject(()->AudioAutoGrant.create(session,phone.peer.id,current,phone,now));
         reject(()->AudioAutoGrant.create((now-61000)+"-1234567890abcdef1234567890abcdef",desktop.peer.id,current,phone,now));
