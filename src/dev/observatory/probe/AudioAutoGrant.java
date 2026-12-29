@@ -24,5 +24,6 @@ final class AudioAutoGrant {
         if(now<issued||now>=expires||r==null||i==null||!owner.equals(r.ownerId)||!sender.equals(i.peer.id)||!registryHash.equals(RelayHttp.hash(r.signed)))throw new SecurityException("Automatic journal approval expired or changed");
         AudioJournalProtocol.destination(r,i,desktop);
     }
+    static boolean retryNeeded(int pending,long before,long after){return pending>0||before!=after;}
     boolean allows(String sessionId,String recipient,boolean finalized){return finalized&&session.equals(sessionId)&&desktop.equals(recipient);}
 }
