@@ -14,8 +14,9 @@ final class RelaySafDestination implements RelayIncoming.Destination {
         resolver=c.getApplicationContext().getContentResolver();
         if(approved==null||(approved.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0||(approved.getFlags()&Intent.FLAG_GRANT_WRITE_URI_PERMISSION)==0)throw new SecurityException("Read/write grants required");
         tree=approved.getData();if(tree==null||!"content".equals(tree.getScheme())||!DocumentsContract.isTreeUri(tree)||!"com.android.externalstorage.documents".equals(tree.getAuthority()))throw new SecurityException("Choose a local document folder");
+        if(!"primary:Documents/ObservatoryRelayQA".equals(DocumentsContract.getTreeDocumentId(tree)))throw new SecurityException("QA can only write to Documents/ObservatoryRelayQA");
     }
-    static Intent picker(){return new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION).putExtra(Intent.EXTRA_LOCAL_ONLY,true);}
+    static Intent picker(){return new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION).putExtra(Intent.EXTRA_LOCAL_ONLY,true).putExtra(DocumentsContract.EXTRA_INITIAL_URI,DocumentsContract.buildDocumentUri("com.android.externalstorage.documents","primary:Documents/ObservatoryRelayQA"));}
     @Override public OutputStream openNew(RelayIncoming.Meta m,String id)throws Exception{
         if(created!=null)throw new IOException("Destination reused");String root=DocumentsContract.getTreeDocumentId(tree),name=m.uniqueName(id);
         Uri parent=DocumentsContract.buildDocumentUriUsingTree(tree,root),children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,root);Set<String> oldIds=new HashSet<>();

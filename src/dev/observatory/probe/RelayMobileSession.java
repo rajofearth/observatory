@@ -17,7 +17,7 @@ final class RelayMobileSession implements RelayTransferActivity.Connection {
         http=port==null?RelayHttp.approved(endpoint,identity,registry,this::checkCurrent):RelayHttp.loopbackForTests(port,identity,registry,this::checkCurrent);
     }
     static RelayMobileSession loopbackForTests(Context c,int port)throws Exception{return new RelayMobileSession(c,port);}
-    static RelayMobileSession connected(Context c)throws Exception{return new RelayMobileSession(c,null);}
+    static RelayMobileSession connected(Context c)throws Exception{RelayQaActivity.requireQa(c);return new RelayMobileSession(c,18081);}
     private void checkCurrent()throws Exception{
         RelayRegistry r=RelayLocal.registry(app);RelayCrypto.Identity i=RelayLocal.identity(app);
         if(r==null||i==null||!r.fingerprint.equals(registry.fingerprint)||r.version!=registry.version||!i.peer.id.equals(identity.peer.id))throw new SecurityException("Device registry changed. Refresh before transfer.");

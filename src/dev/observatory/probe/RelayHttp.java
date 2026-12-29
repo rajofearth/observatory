@@ -16,7 +16,7 @@ final class RelayHttp implements RelayFileQueue.Transport {
     }
     static RelayHttp loopbackForTests(int port,RelayCrypto.Identity i,RelayRegistry r,Gate g)throws Exception{if(port<1||port>65535)throw new IllegalArgumentException("Port");return new RelayHttp(new URL("http://127.0.0.1:"+port+"/api/relay"),i,r,g);}
     static RelayHttp approved(RelayEndpoint channel,RelayCrypto.Identity i,RelayRegistry r,Gate g)throws Exception{
-        RelayEndpoint verified=RelayEndpoint.parse(channel.signed,r,System.currentTimeMillis());return new RelayHttp(verified.url(),i,r,g);
+        throw new SecurityException("QA build has no production transport");
     }
     static byte[] bounded(InputStream source,int max)throws IOException{
         if(source==null)throw new IOException("Missing stream");
