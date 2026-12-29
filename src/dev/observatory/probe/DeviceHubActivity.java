@@ -46,6 +46,7 @@ public final class DeviceHubActivity extends Activity {
         if(self==null){ui.add(summary,ui.text("Pair using a short-lived owner-signed invitation. Keys stay encrypted on this phone.",13,ui.muted,false),7);ui.add(summary,ui.button("Connect device",true,()->startActivity(new Intent(this,RelayPairActivity.class))),10);ui.add(summary,ui.button("Create phone identity",true,()->{if(working)return;working=true;worker.submit(()->{String message;try{RelayLocal.create(this);message="Phone identity created.";}catch(Exception e){message="Could not create device identity.";}final String msg=message;runOnUiThread(()->{working=false;showNotice(msg);});});}),12);return;}
         ui.add(summary,ui.text(registry==null?"Phone identity created · not paired":approved(registry,self)?"Owner registry verified · version "+registry.version:"Owner registry verified · this phone is no longer approved",13,ui.muted,false),7);
         ui.add(summary,ui.button("Connect or manage relay",true,()->startActivity(new Intent(this,RelayPairActivity.class))),12);
+        ui.add(summary,ui.button("Audio journal",false,()->startActivity(new Intent(this,AudioJournalActivity.class))),7);
 
         ui.add(summary,ui.text("Confirm the owner fingerprint independently. No device is trusted from an unsigned file.",12,ui.muted,false),7);
         LinearLayout stats=ui.card(content,14);ui.add(stats,ui.text("Device stats · "+statsDay,18,ui.ink,true),0);

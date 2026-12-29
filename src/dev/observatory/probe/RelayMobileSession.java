@@ -28,9 +28,9 @@ final class RelayMobileSession implements RelayTransferActivity.Connection {
     public List<RelayIncoming.Item> inbox()throws Exception{return http.inbox();}
     public RelayIncoming.Meta metadata(RelayIncoming.Item i)throws Exception{checkCurrent();return RelayIncoming.metadata(i,identity);}
     public boolean retry(RelayFileQueue.Transfer t,RelayFileQueue.Progress p)throws Exception{return retry(t,p,()->{});}
-    boolean retry(RelayFileQueue.Transfer t,RelayFileQueue.Progress p,RelayHttp.Gate active)throws Exception{checkCurrent();return http.sendOrPoll(t,p,()->{active.verify();checkCurrent();MediaBrowseStore.allowQueued(app,t);});}
+    boolean retry(RelayFileQueue.Transfer t,RelayFileQueue.Progress p,RelayHttp.Gate active)throws Exception{checkCurrent();return http.sendOrPoll(t,p,()->{active.verify();checkCurrent();if("audio".equals(t.manifest.optString("kind"))){AudioJournalProtocol.destination(registry,identity,t.to());if(t.audioClip()==null||t.audioCancelled())throw new SecurityException("No active journal staging authority");}MediaBrowseStore.allowQueued(app,t);});}
     public void saveFile(RelayIncoming.Item i,Intent approvedTree,RelayFileQueue.Progress progress)throws Exception{
-        checkCurrent();if(MediaBrowseProtocol.MIME.equals(metadata(i).mime)||StatsExportProtocol.MIME.equals(metadata(i).mime))throw new SecurityException("Media controls use dedicated inbox");RelaySafDestination dest=approvedTree==null?null:new RelaySafDestination(app,approvedTree);
+        checkCurrent();if(MediaBrowseProtocol.MIME.equals(metadata(i).mime)||StatsExportProtocol.MIME.equals(metadata(i).mime)||AudioJournalProtocol.MIME.equals(metadata(i).mime))throw new SecurityException("Media controls use dedicated inbox");RelaySafDestination dest=approvedTree==null?null:new RelaySafDestination(app,approvedTree);
         RelayIncoming.receive(i,identity,registry,receipts,dest,(item,index)->{checkCurrent();return http.read(item,index);},http::acknowledge,progress);
     }
     /** Explicit user-selected desktop and calendar day only, bounded per action. */

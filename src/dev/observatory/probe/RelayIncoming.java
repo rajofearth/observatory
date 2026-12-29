@@ -51,7 +51,7 @@ final class RelayIncoming {
         File tmp=File.createTempFile("receipt-",".partial",dir);try{try(FileOutputStream out=new FileOutputStream(tmp)){out.write(RelayCrypto.bytes(RelayCrypto.canonical(signed)));out.getFD().sync();}Files.move(tmp.toPath(),path.toPath(),StandardCopyOption.ATOMIC_MOVE);}finally{tmp.delete();}
     }
     static synchronized void receive(Item i,RelayCrypto.Identity local,RelayRegistry reg,File receipts,Destination dest,Source source,Ack ack,RelayFileQueue.Progress progress)throws Exception{
-        Item item=verify(i.manifest,i.signature,i.hash,local,reg);if(!"file".equals(item.manifest.getString("kind"))||StatsExportProtocol.MIME.equals(metadata(item,local).mime))throw new SecurityException("Use dedicated stats or audio destination");
+        Item item=verify(i.manifest,i.signature,i.hash,local,reg);if(!"file".equals(item.manifest.getString("kind"))||StatsExportProtocol.MIME.equals(metadata(item,local).mime)||AudioJournalProtocol.MIME.equals(metadata(item,local).mime))throw new SecurityException("Use dedicated stats or audio destination");
         if(!receipts.isDirectory()&&!receipts.mkdirs())throw new IOException("Receipt storage unavailable");File saved=new File(receipts,item.id()+".json");
         if(saved.exists()){ack.send(item,readReceipt(saved,item,local));return;}
         if(dest==null)throw new IOException("Select destination first");
