@@ -61,7 +61,7 @@ public final class DeviceHubActivity extends Activity {
     }
     private static String duration(Long ms){if(ms==null)return "—";long min=ms/60000;return min/60+"h "+min%60+"m";}
     private void media(List<MediaShelf.Item> list){
-        LinearLayout access=ui.card(content,6);ui.add(access,ui.text("Media you choose",18,ui.ink,true),0);ui.add(access,ui.text("Only files selected in the Android picker are visible here. No background gallery scan.",13,ui.muted,false),6);ui.add(access,ui.button("Choose photos or videos",true,()->startActivityForResult(MediaShelf.picker(),MEDIA)),10);
+        LinearLayout access=ui.card(content,6);ui.add(access,ui.text("Media you choose",18,ui.ink,true),0);ui.add(access,ui.text("Only files selected in the Android picker are visible here. No background gallery scan.",13,ui.muted,false),6);ui.add(access,ui.button("Choose photos or videos",true,()->startActivityForResult(MediaShelf.picker(),MEDIA)),10);ui.add(access,ui.button("Share folder with desktop",false,()->startActivity(new Intent(this,MediaShareActivity.class))),8);
         if(list.isEmpty()){ui.add(content,ui.text("No media handles granted yet.",14,ui.muted,false),16);return;}
         for(MediaShelf.Item item:list){LinearLayout card=ui.card(content,9);LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
             ImageView thumb=new ImageView(this);thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);thumb.setBackground(ui.rounded(ui.soft,8));row.addView(thumb,new LinearLayout.LayoutParams(ui.dp(64),ui.dp(64)));

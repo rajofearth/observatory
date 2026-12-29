@@ -20,7 +20,7 @@ final class MediaBrowseController {
         return RelayFileQueue.stageMedia(new File(app.getFilesDir(),"device-transfers"),new ByteArrayInputStream(RelayCrypto.bytes(RelayCrypto.canonical(signed))),MediaBrowseProtocol.name(doc),identity,desktop.peer,scope.grant.id,doc.getLong("expires_ms"));
     }
     boolean publish()throws Exception{RelayFileQueue.Transfer t=stage(scope.grant.document());return relay.retry(t,null);}
-    private File controls()throws IOException{File dir=new File(app.getFilesDir(),"media-control-inbox");if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Media inbox unavailable");return dir;}
+    private File controls()throws IOException{File dir=new File(new File(app.getFilesDir(),"media-control-inbox"),scope.grant.id);if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Media inbox unavailable");return dir;}
     private File controlFile(String id)throws Exception{if(!RelayCrypto.uuid(id))throw new SecurityException("Invalid ID");return new File(controls(),id+".sealed");}
     private final class ControlDestination implements RelayIncoming.Destination {
         final RelayIncoming.Item item;final File target;ByteArrayOutputStream bytes;boolean durable=false;
@@ -63,8 +63,8 @@ final class MediaBrowseController {
             try{relay.receiveMediaControl(item,scope,new ControlDestination(item));}catch(Exception e){if(!local.isFile())continue;}
             if(local.isFile())accepted++;
         }
-        File[] pending=controls().listFiles((d,n)->n.endsWith(".sealed"));if(pending==null)return 0;Arrays.sort(pending,Comparator.comparingLong(File::lastModified));
-        for(File file:pending){if(processed>=MAX_PER_RUN)break;JSONObject request;try{request=readControl(file);}catch(Exception bad){continue;}
+        File[] pending=controls().listFiles((d,n)->n.endsWith(".sealed"));if(pending==null)return 0;Arrays.sort(pending,Comparator.comparingLong(File::lastModified).reversed());
+        int examined=0;for(File file:pending){if(processed>=MAX_PER_RUN||++examined>30)break;JSONObject request;try{request=readControl(file);}catch(Exception bad){continue;}
             if(!MediaBrowseStore.claim(app,scope,request))continue;
             // Claim precedes any provider reads. A crash after claim never triggers a duplicate read.
             JSONObject reply=result(request);RelayFileQueue.Transfer t=stage(reply);processed++;

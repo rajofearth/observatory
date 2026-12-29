@@ -22,6 +22,7 @@
  <service android:name="dev.observatory.probe.CollectorJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
  <activity android:name="dev.observatory.probe.AudioJournalActivity" android:exported="false"/>
  <activity android:name="dev.observatory.probe.DeviceHubActivity" android:exported="false"/>
+ <activity android:name="dev.observatory.probe.MediaShareActivity" android:exported="false"/>
  <activity android:name="dev.observatory.probe.RelayPairActivity" android:exported="false"/>
  <activity android:name="dev.observatory.probe.RelayTransferActivity" android:exported="false"/>
  <activity android:name="dev.observatory.probe.DeviceShareActivity" android:exported="true" android:label="Send to devices">
