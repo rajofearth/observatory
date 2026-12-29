@@ -51,7 +51,7 @@ public final class RelayTransferActivity extends Activity {
         for(RelayFileQueue.Transfer t:queue){LinearLayout card=ui.card(body,8);RelayRegistry.Device peer=registry==null?null:registry.devices.get(t.to());
             ui.add(card,ui.text(peer==null?"Paired device":peer.peer.name,16,ui.ink,true),0);
             boolean accepted=peer!=null&&RelayFileQueue.verifiedReceipt(t,peer.peer);
-            ui.add(card,ui.text(DeviceUi.size(t.ciphertextBytes())+" · "+(accepted?(t.payloadRemoved()?"Verified receipt · local copy removed":"Verified receipt"):t.committed()?"Awaiting recipient":"Queued locally"),13,ui.muted,false),6);
+            ui.add(card,ui.text(("stats".equals(t.manifest.optString("kind"))?"Day summary · ":"")+DeviceUi.size(t.ciphertextBytes())+" · "+(accepted?(t.payloadRemoved()?"Verified receipt · local copy removed":"Verified receipt"):t.committed()?"Awaiting recipient":"Queued locally"),13,ui.muted,false),6);
             if(accepted&&!t.payloadRemoved()){Button remove=ui.button("Remove encrypted copy",false,()->removeCopy(t));remove.setEnabled(!busy);ui.add(card,remove,8);}
             if(!accepted){Button go=ui.button(t.committed()?"Check receipt":"Retry transfer",true,()->retry(t));go.setEnabled(connected&&!busy);ui.add(card,go,8);}
         }
@@ -70,7 +70,7 @@ public final class RelayTransferActivity extends Activity {
     }
     private void retry(RelayFileQueue.Transfer t){
         if(busy||!connected)return;busy=true;show("Preparing encrypted transfer…");render();
-        worker.submit(()->{String outcome;try{boolean delivered=connection().retry(t,n->progress("Uploading",n));outcome=delivered?"Recipient’s signed receipt verified.":"Uploaded. Waiting for recipient to save the file.";}catch(Exception e){outcome="Transfer interrupted. Encrypted queue retained. Retry when connected.";}
+        worker.submit(()->{String outcome;try{boolean delivered=connection().retry(t,n->progress("Uploading",n));outcome=delivered?"Recipient’s signed receipt verified.":"Uploaded. Waiting for a verified recipient receipt.";}catch(Exception e){outcome="Transfer interrupted. Encrypted queue retained. Retry when connected.";}
             final String m=outcome;runOnUiThread(()->{if(!alive)return;busy=false;show(m);reload();});});
     }
     private void refreshInbox(){

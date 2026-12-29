@@ -56,6 +56,7 @@ public final class DeviceHubActivity extends Activity {
             ui.add(stats,ui.text(duration(ms),32,ui.ink,true),18);ui.add(stats,ui.text("Observed Android screen time today",13,ui.muted,false),5);if(ms==null)ui.add(stats,ui.text("No usable local report yet.",13,ui.muted,false),4);
         }else if(remote==null)ui.add(stats,ui.text("No verified report received from this device for today.",14,ui.muted,false),14);
         else{ui.add(stats,ui.text(duration(remote.used),32,ui.ink,true),16);ui.add(stats,ui.text(remote.metric.equals("windows_foreground")?"Observed foreground activity":"Observed Android screen time",13,ui.muted,false),5);ui.add(stats,ui.text("Observed coverage "+duration(remote.observed)+" · unknown "+duration(remote.unknown),12,ui.muted,false),5);}
+        if(approved(registry,self))ui.add(stats,ui.button("Share day summary with desktop",false,()->startActivity(new Intent(this,StatsExportActivity.class))),10);
         ui.add(stats,ui.text("Device durations stay separate; overlapping usage is not added as unique time.",12,ui.muted,false),10);
         ui.add(content,ui.text("Relay connection is managed in Connect or manage relay.",13,ui.muted,false),12);
     }
