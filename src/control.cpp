@@ -10,6 +10,7 @@ struct Dest final:Destination{
  Crypto&c;const Registry&r;const Device&local;ControlStore&store;ApplyControl apply;Bytes body;J result;bool started=false,committed=false;
  Dest(Crypto&cc,const Registry&rr,const Device&d,ControlStore&s,ApplyControl a):c(cc),r(rr),local(d),store(s),apply(std::move(a)){}
  ~Dest(){c.wipe(body);}
+ bool privateControl()const override{return true;}
  J existing(const Manifest&m,const Meta&meta)override{require(m.kind=="file"&&meta.mime==MEDIA_MIME&&meta.bytes>0&&meta.bytes<=MEDIA_CONTROL_MAX,"media_control_metadata");auto prev=store.previous(m,meta);if(prev.null())return J{};require(prev.keys({"ack","result"}),"media_receipt_record");safeResult(prev.at("result"));result=prev.at("result");return prev.at("ack");}
  void begin(const Manifest&m,const Meta&meta)override{require(m.kind=="file"&&meta.mime==MEDIA_MIME&&meta.bytes>0&&meta.bytes<=MEDIA_CONTROL_MAX&&meta.name.rfind("obs-media-",0)==0&&meta.name.size()==51,"media_control_metadata");body.reserve(meta.bytes);started=true;}
  void append(const Bytes&b)override{require(started&&body.size()+b.size()<=MEDIA_CONTROL_MAX,"media_control_bound");body.insert(body.end(),b.begin(),b.end());}
