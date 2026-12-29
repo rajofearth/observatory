@@ -46,3 +46,11 @@ for change in ({'source':r'\\server\share'},{'source':r'C:\Users\..\secret'},{'s
     assert not run(dict(send_stats,**change))['ok']
 assert not run({'v':1,'op':'stats_send_resume','id':id,'recipient':id})['ok']
 print('PASS reciprocal stats IPC: exact explicit recipient/source/day/boolean, same-ID retry, no arbitrary signed document/source ID')
+session='1798432199000-1234567890abcdef1234567890abcdef'
+assert run({'v':1,'op':'audio_inbox'})['ok']
+assert run({'v':1,'op':'audio_receive','id':id})['ok']
+assert run({'v':1,'op':'audio_list','day':'2026-12-28'})['ok']
+assert run({'v':1,'op':'audio_read','device_id':id,'session_id':session,'day':'2026-12-28','after_index':3})['ok']
+for d in [{'v':1,'op':'audio_list','day':'2026-02-30'},{'v':1,'op':'audio_read','device_id':id,'session_id':'../','day':'2026-12-28'},{'v':1,'op':'audio_read','device_id':id,'session_id':session,'day':'2026-12-28','after_index':4096},{'v':1,'op':'audio_receive','id':id,'destination':r'C:\x'},{'v':1,'op':'audio_play','id':id},{'v':1,'op':'send','recipient':id,'source':r'C:\clip.m4a','kind':'audio','mime':'audio/mp4'},{'v':1,'op':'send','recipient':id,'source':r'C:\clip.ojr','kind':'file','mime':'application/vnd.observatory.journal-v1'}]:
+    assert not run(d)['ok']
+print('PASS journal IPC: explicit signed day/session/clip receipt only, no path/raw playback/export and reserved kind/MIME generic fence')
