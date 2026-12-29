@@ -82,7 +82,7 @@ final class MediaBrowseStore {
         current(c,scope);long now=System.currentTimeMillis();if(!refresh&&cached!=null&&cached.scope.equals(scope.grant.id)&&now-cached.at>=0&&now-cached.at<CACHE_MS)return cached;
         Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(scope.tree,DocumentsContract.getTreeDocumentId(scope.tree));
         List<MediaBrowseProtocol.Entry> entries=new ArrayList<>();Map<String,Uri> handles=new HashMap<>();
-        try(Cursor cur=c.getContentResolver().query(children,PROJECTION,null,null,null)){
+        try(Cursor cur=c.getContentResolver().query(children,PROJECTION,(android.os.Bundle)null,null)){
             if(cur==null)throw new IOException("Folder unavailable");int n=0;while(cur.moveToNext()){
                 if(++n>MediaBrowseProtocol.MAX_SCAN_ROWS)throw new IOException("Choose a smaller folder");
                 String local=cur.getString(0);if(local==null)continue;Uri u=DocumentsContract.buildDocumentUriUsingTree(scope.tree,local);
@@ -92,7 +92,7 @@ final class MediaBrowseStore {
         current(c,scope);cached=new Snapshot(scope.grant.id,now,new MediaBrowseProtocol.Catalog(entries,scope.secret),handles);return cached;
     }
     private static MediaBrowseProtocol.Entry actual(Context c,Scope s,Uri u)throws Exception{
-        current(c,s);try(Cursor cur=c.getContentResolver().query(u,PROJECTION,null,null,null)){if(cur==null||!cur.moveToFirst())throw new FileNotFoundException("Media unavailable");MediaBrowseProtocol.Entry e=row(cur,s,u);if(e==null)throw new FileNotFoundException("Not scoped media");return e;}
+        current(c,s);try(Cursor cur=c.getContentResolver().query(u,PROJECTION,(android.os.Bundle)null,null)){if(cur==null||!cur.moveToFirst())throw new FileNotFoundException("Media unavailable");MediaBrowseProtocol.Entry e=row(cur,s,u);if(e==null)throw new FileNotFoundException("Not scoped media");return e;}
     }
     private static Uri selected(Context c,Scope s,Snapshot ss,String id,String rev)throws Exception{
         ss.catalog.item(id,rev);Uri u=ss.handles.get(id);if(u==null)throw new FileNotFoundException("Unknown media");Uri root=DocumentsContract.buildDocumentUriUsingTree(s.tree,DocumentsContract.getTreeDocumentId(s.tree));if(!DocumentsContract.isChildDocument(c.getContentResolver(),root,u))throw new SecurityException("Outside granted tree");if(!actual(c,s,u).revision.equals(rev))throw new SecurityException("Media revision changed");return u;

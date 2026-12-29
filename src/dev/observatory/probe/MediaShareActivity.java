@@ -27,7 +27,7 @@ public final class MediaShareActivity extends Activity {
         if(scope!=null){
             LinearLayout c=ui.card(body,0);ui.add(c,ui.text("Active read-only access",18,ui.ink,true),0);
             String label="Approved desktop";for(RelayRegistry.Device d:desktops)if(d.peer.id.equals(scope.grant.to))label=d.peer.name;
-            ui.add(c,ui.text(label,20,ui.green,true),8);
+            ui.add(c,ui.text(label,20,ui.green,true),8);String folder=android.provider.DocumentsContract.getTreeDocumentId(scope.tree);int cut=Math.max(folder.lastIndexOf('/'),folder.lastIndexOf(':'));ui.add(c,ui.text("Folder: "+RelayFileQueue.name(folder.substring(cut+1)),14,ui.ink,false),6);
             long left=Math.max(0,(scope.grant.expires-System.currentTimeMillis())/60000);ui.add(c,ui.text("Expires in "+left/60+"h "+left%60+"m · one selected folder",13,ui.muted,false),6);
             ui.add(c,ui.text("Catalog"+(scope.grant.ops.contains("thumbnail")?" · thumbnails":"")+(scope.grant.ops.contains("range")?" · file ranges":""),14,ui.ink,false),10);
             Button publish=ui.button("Publish grant to desktop",true,()->work("Publishing encrypted grant…",()->{boolean delivered=new MediaBrowseController(this).publish();return delivered?"Grant receipt verified.":"Grant sent or queued. Desktop must acknowledge it.";}));publish.setEnabled(!busy);ui.add(c,publish,12);
