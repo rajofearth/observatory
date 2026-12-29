@@ -1,0 +1,18 @@
+# Movement / route screen: focused native polish
+
+## Actual baseline audit
+The owner-provided 720×1466 screenshot of the installed map QA shows the real public city artwork at approximately 370×327 px inside a 598×469 px canvas. Large horizontal and vertical blank bands make the map look like a thumbnail. A nested card, repeated state copy, a four-line privacy paragraph and four visible actions extend the route card to about y=1274 px; the steps heading sits just above the bottom navigation. The dark neutral theme, warm amber collection state, green accent, date navigation and native icon vocabulary are already coherent, so they are preserved.
+
+## Direction
+A personal movement instrument. Calm, exact, geographic. The familiar neutral/green interface supports actual streets and a local route trace. The map is the one rich visual. Signature: the honest start/finish route markers and geospatial scale, not decorative illustrations.
+
+- Spacing and layout: one route surface with a full-width map and compact header/summary. Public overview uses a cover projection; recorded routes use fit with safe insets. One isotropic Web Mercator scale, no stretching or generated map data. On the measured screenshot footprint, the new geometry covers a 652×476 px map instead of the small square. This is a computed geometry result, not a new physical screenshot. Map height scales with the available width and is bounded 216–320 dp.
+- Color, icons and type: preserve existing theme/typefaces and native ripple/line icons. Quiet source badge and scale, visible OSM credit in scalable native text, tabular movement values, concise date/status and units.
+- Copy: “No route recorded” or truthful loading/one-fix/failure status, no invented zero. GPS distance and fixes remain directly visible when measured; repeated GPS fix row removed from the steps card.
+- Interaction: one 48 dp Map settings control, expands inline only when selected. Explicit persisted online switch beside viewport/IP disclosure; optional import, source credits and map issue link are secondary. Toggling online keeps the same chart, pan/zoom and route selection. Map settings expanded state survives activity recreation. Existing one-finger drag after zoom, anchored pinch, double-tap reset, gesture scrolling arbitration, trace gaps and local route data remain. Online requests remain the same bounded visible-area policy; no provider change.
+- Accessibility: native focusable expandable control with state description and caret, native Switch, visible credit, map source status and accessible selection. No new animation or dependencies.
+
+Design references: Damir Sokolovsky's [unslop](https://github.com/heydamir/unslop), CC BY 4.0, read upstream SKILL.md and signs.md; Batu Karasakal's [Skills](https://github.com/batuhankarasakal/Skills), MIT, pinned design toolkit modules date-craft, typography-details, interaction-states, canvas-navigation, semantic-zoom, responsive-strategy, data-formatting and ux-writing. Applied as design references only; no upstream scripts executed or runtime dependencies added.
+
+## Evidence
+113 host viewport checks: 280–600 dp widths, normal to 2× font scale, coverage, isotropic route fit, safe marker bounds, stationary route and dateline/polar behavior. Existing 41 visible tile/mock HTTP/cache checks and London/city parser regression passed. Full Android API30 compile passed for viewport implementation; final signed QA build rechecks compilation. Physical Android render and gestures require the owner's later test; no fake app mock or claimed native screenshot. No real GPS routes or device data used.

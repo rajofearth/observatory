@@ -1,0 +1,9 @@
+[out:json][timeout:40];
+(
+  way["highway"~"^(motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link|residential|unclassified|living_street|pedestrian|service|track|footway|path|steps|cycleway|bridleway)$"](19.842,75.290,19.892,75.350);
+  way["leisure"~"^(park|garden|recreation_ground)$"](19.842,75.290,19.892,75.350);
+  way["natural"~"^(water|wood|grassland)$"](19.842,75.290,19.892,75.350);
+  way["landuse"~"^(grass|forest|recreation_ground)$"](19.842,75.290,19.892,75.350);
+  way["waterway"](19.842,75.290,19.892,75.350);
+);
+out geom;
