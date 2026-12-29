@@ -37,8 +37,7 @@ final class RelayStatsCache {
         SignedStats previous=load(c,registry,current,f);if(!SignedStats.advance(previous,next)){syncDirectory(dir);syncDirectory(dir.getParentFile());return;}
         if(!dir.isDirectory()){
             if(!dir.mkdirs())throw new IOException("Summary cache unavailable");
-            java.io.FileDescriptor parent=android.system.Os.open(dir.getParentFile().getAbsolutePath(),android.system.OsConstants.O_RDONLY|android.system.OsConstants.O_DIRECTORY,0);
-            try{android.system.Os.fsync(parent);}finally{android.system.Os.close(parent);}
+            syncDirectory(dir.getParentFile());
         }
         File[] rows=dir.listFiles();if(rows==null)throw new IOException("Summary cache unavailable");
         long size=0;int count=0;for(File row:rows)if(row.isFile()){size+=row.length();count++;}
@@ -56,7 +55,8 @@ final class RelayStatsCache {
         }finally{tmp.delete();}
     }
     private static void syncDirectory(File dir)throws Exception{
-        java.io.FileDescriptor fd=android.system.Os.open(dir.getAbsolutePath(),android.system.OsConstants.O_RDONLY|android.system.OsConstants.O_DIRECTORY,0);
+        if(!dir.isDirectory())throw new IOException("Summary directory vanished");
+        java.io.FileDescriptor fd=android.system.Os.open(dir.getAbsolutePath(),android.system.OsConstants.O_RDONLY,0);
         try{android.system.Os.fsync(fd);}finally{android.system.Os.close(fd);}
     }
     static synchronized SignedStats read(Context c,RelayRegistry registry,RelayCrypto.Identity local,RelayRegistry.Device sender,String day)throws Exception{
