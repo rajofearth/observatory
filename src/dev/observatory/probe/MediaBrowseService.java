@@ -10,6 +10,8 @@ public final class MediaBrowseService extends Service {
     private static final String CHANNEL="observatory_media_serving";
     private static final int NOTIFICATION=7911;
     static volatile boolean running;
+    private static volatile MediaBrowseService session;
+    static void stopNow(Context c){MediaBrowseService old=session;if(old!=null)old.active=false;c.stopService(new Intent(c,MediaBrowseService.class));}
     private volatile boolean active;
     private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
     private long deadline;private int idle;
@@ -28,7 +30,7 @@ public final class MediaBrowseService extends Service {
             .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_SERVICE).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,"Stop sharing session",stop).build()).build();
         try{startForeground(NOTIFICATION,n);}catch(RuntimeException denied){halt();return START_NOT_STICKY;}
-        deadline=SystemClock.elapsedRealtime()+60*60*1000L;active=true;running=true;worker.execute(this::poll);return START_NOT_STICKY;
+        deadline=SystemClock.elapsedRealtime()+60*60*1000L;active=true;session=this;running=true;worker.execute(this::poll);return START_NOT_STICKY;
     }
     private boolean allowed(){return active&&SystemClock.elapsedRealtime()<deadline;}
     private void poll(){
@@ -43,5 +45,5 @@ public final class MediaBrowseService extends Service {
         try{worker.schedule(this::poll,next,TimeUnit.SECONDS);}catch(RejectedExecutionException ignored){}
     }
     private void halt(){active=false;running=false;stopSelf();}
-    @Override public void onDestroy(){active=false;running=false;worker.shutdownNow();stopForeground(true);super.onDestroy();}
+    @Override public void onDestroy(){active=false;if(session==this){session=null;running=false;}worker.shutdownNow();stopForeground(true);super.onDestroy();}
 }
