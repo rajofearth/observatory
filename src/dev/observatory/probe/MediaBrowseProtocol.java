@@ -1,0 +1,75 @@
+package dev.observatory.probe;
+import org.json.*;
+import java.io.*;
+import java.util.*;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+/** Signed inner control contract carried only inside E2EE relay file envelopes. */
+final class MediaBrowseProtocol {
+    static final String MIME="application/vnd.observatory.media-v1+json";
+    static final int MAX_PAGE=50,MAX_ITEMS=1000,MAX_SCAN_ROWS=5000,MAX_THUMB=65536,MAX_RANGE=1024*1024,MAX_REQUEST=16384;
+    static final long REQUEST_MS=5*60000L,GRANT_MS=24*3600000L,SKEW=30000L;
+    static final Set<String> OPS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("list","thumbnail","range")));
+    static final class Grant {
+        final String id,from,to,label;final long issued,expires;final Set<String> ops;
+        Grant(String id,String from,String to,String label,long issued,long expires,Set<String> ops)throws Exception{
+            if(!RelayCrypto.uuid(id)||!RelayCrypto.uuid(from)||!RelayCrypto.uuid(to)||from.equals(to)||label==null||label.isEmpty()||label.length()>80||issued<=0||expires<=issued||expires-issued>GRANT_MS||!ops.contains("list")||!OPS.containsAll(ops))throw new SecurityException("Invalid scope");
+            this.id=id;this.from=from;this.to=to;this.label=label;this.issued=issued;this.expires=expires;this.ops=Collections.unmodifiableSet(new TreeSet<>(ops));
+        }
+        boolean permits(String peer,String scope,String op,long now){return to.equals(peer)&&id.equals(scope)&&ops.contains(op)&&now>=issued-SKEW&&now<expires;}
+        JSONObject document()throws Exception{return base("grant",RelayCrypto.newId(),id,from,to,issued,expires).put("label",label).put("ops",new JSONArray(ops)).put("max_page",MAX_PAGE).put("max_thumbnail_bytes",MAX_THUMB).put("max_range_bytes",MAX_RANGE);}
+    }
+    static JSONObject base(String type,String id,String scope,String from,String to,long issued,long expires)throws JSONException{return new JSONObject().put("v",1).put("type",type).put("id",id).put("scope",scope).put("from",from).put("to",to).put("issued_ms",issued).put("expires_ms",expires);}
+    static JSONObject sign(JSONObject doc,RelayCrypto.Identity id)throws Exception{if(!id.peer.id.equals(doc.getString("from")))throw new SecurityException("Sender mismatch");return new JSONObject().put("doc",doc).put("signature",RelayCrypto.sign(id.signing.getPrivate(),"OBS1-MEDIA",doc));}
+    static String name(JSONObject doc)throws Exception{return "obs-media-"+doc.getString("id")+".json";}
+    static JSONObject verify(JSONObject envelope,RelayCrypto.Peer sender,RelayCrypto.Identity recipient,long now)throws Exception{
+        RelayPairing.exact(envelope,"doc","signature");JSONObject d=envelope.getJSONObject("doc");String type=d.getString("type");long issued=d.getLong("issued_ms"),expires=d.getLong("expires_ms");
+        if(d.getInt("v")!=1||!RelayCrypto.uuid(d.getString("id"))||!RelayCrypto.uuid(d.getString("scope"))||!sender.id.equals(d.getString("from"))||!recipient.peer.id.equals(d.getString("to"))||!sender.identity.equals(recipient.peer.identity)||issued<=0||issued>now+SKEW||expires<=now||expires<=issued||expires-issued>("grant".equals(type)?GRANT_MS:REQUEST_MS)||!RelayCrypto.verify(sender.signing,"OBS1-MEDIA",d,envelope.getString("signature")))throw new SecurityException("Invalid signed media control");
+        if("request".equals(type)){RelayPairing.exact(d,"v","type","id","scope","from","to","issued_ms","expires_ms","op","args");requestArgs(d.getString("op"),d.getJSONObject("args"));}
+        else if("grant".equals(type)){RelayPairing.exact(d,"v","type","id","scope","from","to","issued_ms","expires_ms","label","ops","max_page","max_thumbnail_bytes","max_range_bytes");Set<String> ops=new HashSet<>();JSONArray a=d.getJSONArray("ops");for(int i=0;i<a.length();i++)if(!ops.add(a.getString(i)))throw new SecurityException("Duplicate scope");new Grant(d.getString("scope"),sender.id,recipient.peer.id,d.getString("label"),issued,expires,ops);if(d.getInt("max_page")!=MAX_PAGE||d.getInt("max_thumbnail_bytes")!=MAX_THUMB||d.getInt("max_range_bytes")!=MAX_RANGE)throw new SecurityException("Unsupported limits");}
+        else if("response".equals(type)){RelayPairing.exact(d,"v","type","id","scope","from","to","issued_ms","expires_ms","op","status","data");if(!OPS.contains(d.getString("op"))||!Arrays.asList("ok","denied","stale","not_found","unsupported").contains(d.getString("status")))throw new SecurityException("Response schema");}
+        else if("revoke".equals(type))RelayPairing.exact(d,"v","type","id","scope","from","to","issued_ms","expires_ms");else throw new SecurityException("Unknown action");return d;
+    }
+    static void requestArgs(String op,JSONObject a)throws Exception{
+        if("list".equals(op)){RelayPairing.exact(a,"cursor","limit");int n=a.getInt("limit");if(n<1||n>MAX_PAGE)throw new SecurityException("Page limit");if(!a.isNull("cursor")&&!a.getString("cursor").matches("[0-9a-f]{64}:[0-9]{1,4}:[0-9a-f]{64}"))throw new SecurityException("Invalid cursor");return;}
+        if("range".equals(op)){RelayPairing.exact(a,"item_id","revision","offset","length");long n=a.getLong("offset"),l=a.getLong("length");if(n<0||l<1||l>MAX_RANGE||n>Long.MAX_VALUE-l)throw new SecurityException("Invalid range");}
+        else if("thumbnail".equals(op))RelayPairing.exact(a,"item_id","revision");else throw new SecurityException("Unknown action");
+        if(!RelayCrypto.uuid(a.getString("item_id"))||!a.getString("revision").matches("[0-9a-f]{64}"))throw new SecurityException("Opaque handle required");
+    }
+    static JSONObject response(JSONObject req,Grant g,String status,JSONObject data,long now)throws Exception{
+        if(!g.permits(req.getString("from"),req.getString("scope"),req.getString("op"),now))throw new SecurityException("Scope inactive");
+        return base("response",req.getString("id"),g.id,g.from,g.to,now,Math.min(now+REQUEST_MS,g.expires)).put("op",req.getString("op")).put("status",status).put("data",data);
+    }
+    static byte[] hmac(byte[] key,String value)throws Exception{Mac m=Mac.getInstance("HmacSHA256");m.init(new SecretKeySpec(key,"HmacSHA256"));return m.doFinal(RelayCrypto.bytes(value));}
+    static String opaqueId(byte[] key,String localHandle)throws Exception{byte[] b=hmac(key,"media-id\n"+localHandle);b[6]=(byte)((b[6]&15)|0x40);b[8]=(byte)((b[8]&63)|0x80);java.nio.ByteBuffer raw=java.nio.ByteBuffer.wrap(b);return new UUID(raw.getLong(),raw.getLong()).toString();}
+    static final class Entry{
+        final String id,name,mime,revision;final Long bytes,modified;final boolean thumbnail;
+        Entry(String id,String name,String mime,Long bytes,Long modified,boolean thumb)throws Exception{
+            if(!RelayCrypto.uuid(id)||name==null||!name.equals(RelayFileQueue.name(name))||mime==null||!mime.matches("(image|video)/[A-Za-z0-9.+_-]+")||bytes!=null&&bytes<0||modified!=null&&modified<=0)throw new SecurityException("Invalid media row");
+            this.id=id;this.name=name;this.mime=mime;this.bytes=bytes;this.modified=modified;thumbnail=thumb;
+            revision=RelayHttp.hash(new JSONObject().put("id",id).put("name",name).put("mime",mime).put("bytes",bytes==null?JSONObject.NULL:bytes).put("modified_ms",modified==null?JSONObject.NULL:modified));
+        }
+        JSONObject json()throws Exception{return new JSONObject().put("id",id).put("name",name).put("mime",mime).put("bytes",bytes==null?JSONObject.NULL:bytes).put("modified_ms",modified==null?JSONObject.NULL:modified).put("revision",revision).put("thumbnail",thumbnail);}
+    }
+    static final class Catalog{
+        final List<Entry> entries;final String snapshot;final Map<String,Entry> byId;final byte[] key;
+        Catalog(List<Entry> source,byte[] key)throws Exception{
+            if(source.size()>MAX_ITEMS||key.length!=32)throw new IOException("Choose a smaller folder");
+            List<Entry> sorted=new ArrayList<>(source);sorted.sort(Comparator.comparing((Entry e)->e.name.toLowerCase(Locale.ROOT)).thenComparing(e->e.id));
+            Map<String,Entry> map=new HashMap<>();JSONArray a=new JSONArray();for(Entry e:sorted){if(map.put(e.id,e)!=null)throw new SecurityException("Duplicate media handle");a.put(e.json());}
+            entries=Collections.unmodifiableList(sorted);byId=Collections.unmodifiableMap(map);this.key=key.clone();snapshot=RelayCrypto.hash(RelayCrypto.bytes(RelayCrypto.canonical(a)));
+        }
+        private String cursor(int offset)throws Exception{String p=snapshot+":"+offset;return p+":"+RelayCrypto.hex(hmac(key,"media-page\n"+p));}
+        JSONObject page(String cursor,int limit)throws Exception{
+            if(limit<1||limit>MAX_PAGE)throw new SecurityException("Page limit");int offset=0;
+            if(cursor!=null){String[] s=cursor.split(":",-1);if(s.length!=3||!snapshot.equals(s[0])||!s[1].matches("[0-9]{1,4}"))throw new SecurityException("Stale catalog");offset=Integer.parseInt(s[1]);if(offset<0||offset>entries.size()||!cursor(offset).equals(cursor))throw new SecurityException("Invalid cursor");}
+            int end=Math.min(entries.size(),offset+limit);JSONArray a=new JSONArray();for(int i=offset;i<end;i++)a.put(entries.get(i).json());
+            return new JSONObject().put("snapshot",snapshot).put("entries",a).put("next_cursor",end<entries.size()?cursor(end):JSONObject.NULL);
+        }
+        Entry item(String id,String rev)throws Exception{Entry e=byId.get(id);if(e==null)throw new FileNotFoundException("Unknown media");if(!e.revision.equals(rev))throw new SecurityException("Stale media");return e;}
+    }
+    static void rangeBounds(Entry e,long offset,long length)throws Exception{
+        if(e.bytes==null||e.modified==null||length<1||length>MAX_RANGE||offset<0||offset>e.bytes||length>e.bytes-offset)throw new IOException("Unsupported range");
+    }
+}
