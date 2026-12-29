@@ -37,7 +37,8 @@ public final class MediaBrowseService extends Service {
         if(!allowed()){halt();return;}
         int count=0;try{
             if(MediaBrowseStore.load(this)==null){halt();return;}
-            count=new MediaBrowseController(this,this::allowed).process();
+            android.net.ConnectivityManager net=getSystemService(android.net.ConnectivityManager.class);
+            if(net!=null&&net.getActiveNetwork()!=null)count=new MediaBrowseController(this,this::allowed).process();
         }catch(SecurityException denied){halt();return;}catch(Exception ignored){/* bounded backoff without content logs */}
         if(!allowed()){halt();return;}
         idle=count>0?0:Math.min(idle+1,3);

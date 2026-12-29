@@ -35,6 +35,20 @@ public class MediaBrowserNativeTest {
         MediaShareActivity a=Robolectric.buildActivity(MediaShareActivity.class).setup().get();View root=a.getWindow().getDecorView();waitView(root,"Nothing shared");waitView(root,"Pair a desktop");assertNull(find(root,"Choose read-only"));a.finish();
         try{MediaBrowseStore.create(RuntimeEnvironment.getApplication(),new Intent().setData(TREE),"00000000-0000-0000-0000-000000000000",true,true);fail("Missing read grant accepted");}catch(SecurityException expected){}
     }
+    @Test public void visibleSessionIsExplicitAndNonSticky()throws Exception{
+        MediaBrowseService s=Robolectric.buildService(MediaBrowseService.class).create().get();
+        assertEquals(Service.START_NOT_STICKY,s.onStartCommand(null,0,1));
+        assertFalse(MediaBrowseService.running);
+        assertNull(Shadows.shadowOf(s).getLastForegroundNotification());
+        s.onDestroy();
+        MediaBrowseService foreground=Robolectric.buildService(MediaBrowseService.class).create().get();
+        assertEquals(Service.START_NOT_STICKY,foreground.onStartCommand(new Intent().setAction("START"),0,2));
+        Notification n=Shadows.shadowOf(foreground).getLastForegroundNotification();
+        assertNotNull(n);assertEquals("Gallery sharing active",String.valueOf(n.extras.getCharSequence(Notification.EXTRA_TITLE)));
+        assertTrue((n.flags&Notification.FLAG_ONGOING_EVENT)!=0);assertEquals("Stop sharing session",String.valueOf(n.actions[0].title));
+        assertEquals(Service.START_NOT_STICKY,foreground.onStartCommand(new Intent().setAction("STOP"),0,3));
+        foreground.onDestroy();assertFalse(MediaBrowseService.running);
+    }
     static class FakeDocuments extends android.provider.DocumentsProvider {
         File payload,thumbnailPayload;int queries,reads,thumbnails;long modified=1700000000000L;
         @Override public boolean onCreate(){return true;}
