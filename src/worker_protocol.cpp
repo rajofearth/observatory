@@ -4,6 +4,7 @@ namespace obsrelay{
 namespace{
 bool exact(const J&d,std::initializer_list<const char*>f){return d.keys(f)&&d.at("v").integer()==1;}
 bool hexn(const string&s,size_t n){return s.size()==n&&std::all_of(s.begin(),s.end(),[](char c){return(c>='0'&&c<='9')||(c>='a'&&c<='f');});}
+bool civilDate(const string&s){if(s.size()!=10||s[4]!='-'||s[7]!='-')return false;for(size_t i=0;i<s.size();i++)if(i!=4&&i!=7&&(s[i]<'0'||s[i]>'9'))return false;int y=std::stoi(s.substr(0,4)),m=std::stoi(s.substr(5,2)),d=std::stoi(s.substr(8,2));if(y<1970||y>2200||m<1||m>12||d<1)return false;int md[]={31,28,31,30,31,30,31,31,30,31,30,31};md[1]+=y%4==0&&(y%100!=0||y%400==0);return d<=md[m-1];}
 bool mime(const string&s){auto p=s.find('/');if(s.empty()||s.size()>200||p==string::npos||p==0||p==s.size()-1||s.find('/',p+1)!=string::npos)return false;for(char c:s)if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='.'||c=='+'||c=='-'||c=='_'||c=='/'))return false;return true;}
 bool label(const string&s){if(s.empty()||s.size()>320||s.front()==' '||s.back()==' ')return false;try{size_t units=0;for(size_t i=0;i<s.size();){auto c=obs::utfNext(s,i);if(c<32)return false;units+=c>65535?2:1;}return units<=80;}catch(...){return false;}}
 }
@@ -12,7 +13,7 @@ WorkerRequest parseWorkerRequest(const string&raw){require(!raw.empty()&&raw.siz
  if(op=="status"||op=="list_queue"||op=="enroll_cancel")require(exact(d,{"v","op"}),"request_schema");
  else if(op=="list"||op=="media_list"||op=="stats_inbox")require(exact(d,{"v","op"})||(exact(d,{"v","op","after"})&&id("after")),"request_schema");
  else if(op=="stats_import")require(exact(d,{"v","op","source"})&&safeWindowsPath(d.at("source").str(),false),"request_schema");
- else if(op=="stats_list"||op=="stats_read"){require(op=="stats_list"?exact(d,{"v","op","day"}):(exact(d,{"v","op","device_id","source_id","day"})&&id("device_id")&&id("source_id")),"request_schema");auto day=d.at("day").str();require(day.size()==10&&day[4]=='-'&&day[7]=='-'&&std::all_of(day.begin(),day.end(),[](char c){return(c>='0'&&c<='9')||c=='-';}),"request_schema");}
+ else if(op=="stats_list"||op=="stats_read"){require(op=="stats_list"?exact(d,{"v","op","day"}):(exact(d,{"v","op","device_id","source_id","day"})&&id("device_id")&&id("source_id")),"request_schema");auto day=d.at("day").str();require(civilDate(day),"request_schema");}
  else if(op=="stats_receive")require(exact(d,{"v","op","id"})&&id("id"),"request_schema");
  else if(op=="media_state")require(exact(d,{"v","op"})||(exact(d,{"v","op","offset"})&&d.at("offset").integer()>=0&&d.at("offset").integer()<=950),"request_schema");
  else if(op=="media_retry"||op=="media_clear"||op=="media_download_status"||op=="media_download_next"||op=="media_download_pause"||op=="media_download_finalize"||op=="media_download_discard")require(exact(d,{"v","op"}),"request_schema");

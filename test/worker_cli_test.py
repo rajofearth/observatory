@@ -30,3 +30,11 @@ thumb={'v':1,'op':'media_request','operation':'thumbnail','args':{'item_id':id,'
 assert run(thumb)['ok']
 assert not run(dict(thumb,args=dict(thumb['args'],folder_id=id)))['ok']
 print('PASS folder request IPC: immutable opaque UUID/null, exact cursor/limit, no paths or unknown args')
+assert run({'v':1,'op':'stats_import','source':r'C:\Downloads\signed.json'})['ok']
+assert run({'v':1,'op':'stats_list','day':'2026-12-28'})['ok']
+assert run({'v':1,'op':'stats_read','device_id':id,'source_id':id,'day':'2026-12-28'})['ok']
+assert run({'v':1,'op':'stats_inbox'})['ok']
+assert run({'v':1,'op':'stats_receive','id':id})['ok']
+for d in [{'v':1,'op':'stats_import','source':r'C:\Users\..\secret'}, {'v':1,'op':'stats_list','day':'2026-02-30'}, {'v':1,'op':'stats_list','day':'../../secret'}, {'v':1,'op':'stats_read','device_id':'../','source_id':id,'day':'2026-12-28'},{'v':1,'op':'stats_receive','id':id,'destination':r'C:\x'},{'v':1,'op':'send','recipient':id,'source':r'C:\x.json','kind':'stats','mime':'application/json'},{'v':1,'op':'send','recipient':id,'source':r'C:\x.json','kind':'file','mime':'application/vnd.observatory.stats-v1+json'}]:
+    assert not run(d)['ok']
+print('PASS stats IPC: explicit signed import, exact civil day/device/source, dedicated receive only, reserved kind/MIME deny generic send')
