@@ -1,0 +1,13 @@
+# Local physical QA release
+
+- Tag: `v0.5.1-relay-physicalqa.1`, branch `qa/android-relay-physical-20261229`. This is a **synthetic hardware QA** tag, not an Android production release. The actual public upstream `main` stays at the imported `b14d74b` tip; every original tag was fetched unchanged and genuine upstream tag objects retained.
+- Product branch `lab/unified-mobile` and tag `v0.5.1-unified-lab.1` remain at `5b35531`. Its full API30/offline suite, real Node enrollment/transfer and native UI 4/4 passed. This QA overlay deliberately excludes collector/recording/background permission/services and uses a separate app ID, synthetic-only identities and loopback transport. **Do not merge it into production.**
+- Commit immediately preceding the release metadata commit is the byte-for-byte archived physical overlay used to compile and sign the tested APK. The JSON file records APK, text and binary manifest checksums, date, separate signer, transfer byte counts/hash, exact hardware result and evidence references.
+- Original APK and evidence remain in the user's private Library. No production signing key, real credential, phone telemetry or original user media is in the source or this local release.
+- Rebuild with `ANDROID_JAR`, `BUILD_TOOLS` and `ECJ_JAR` pointing to verified official Android API30/Build Tools 35/ECJ 3.38.0, then run `tools/build-physical-qa.sh`. This uses only a separately generated disposable test signer. A fresh signer changes APK bytes and identity fingerprint, so archived artifact SHA256 refers to the **actual tested APK**, not arbitrary fresh-signed builds. Production build on this branch intentionally refuses to run.
+- Physical local transport test: actual Windows ARM64 Node fixture server bound to 127.0.0.1:18081 with the exact synthetic vector; only for authorized device QA use ADB reverse, the dedicated QA app, and a newly created `Documents/ObservatoryRelayQA` test folder. Never access production Observatory or personal media. Both directions verified exact bytes and signed recipient receipts. Temporary reverse removed after tests.
+- Local Git tags are annotated and not pushed. No public release, automated update or production deployment was created.
+
+## Portable bundle
+
+Clone the private bundle using `git clone -b lab/unified-mobile /path/to/Observatory-Android-Unified-History-20261229.bundle observatory`. Use `git log --all --decorate --oneline` and `git tag -n`; the original upstream `main`, research branch and release tags are unchanged. Inspect the separate QA tag without modifying main with `git show v0.5.1-relay-physicalqa.1`.
