@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "tag": "v0.5.1-media-scope-lab.1",
+  "release_type": "isolated scoped-media prototype; not production",
+  "verified_date": "2026-12-29",
+  "base_product_commit": "5b35531f30400627789b434be0e79d974fc9c060",
+  "feature_source_commit": "53de89a",
+  "tests": {
+    "android_api30_compile": "PASS",
+    "full_offline_suite": "PASS",
+    "media_synthetic_checks": 1070,
+    "actual_node_relay_grant_request_range_receipt_revocation": "PASS",
+    "native_android_11_synthetic_provider_and_ui": "2/2 PASS (native graphics, generated art and bytes only)",
+    "native_cpp_java_signed_vector": "PASS (real OpenSSL P-256 ECDSA, catalog/range correlation, tamper, revoke)"
+  },
+  "limits": {
+    "grant_hours": 24,
+    "max_catalog_rows": 1000,
+    "max_scan_rows": 5000,
+    "page_rows": 50,
+    "thumbnail_px": 256,
+    "thumbnail_bytes": 65536,
+    "range_bytes": 1048576,
+    "request_batch": 5
+  },
+  "vector_sha256": "d03bd13afb33eeed159dbf632510e8344475d0e1cddae8ce6e228dc2e461bf62",
+  "vector_library_file_id": "private-evidence-not-distributed",
+  "test_metric_host_only": "1000 synthetic rows 22.3 ms; 20 cached page results 107.8 ms in first host run. Native synthetic 60 rows, one query, zero file reads for metadata.",
+  "boundaries": "No production rollout, public push, physical handset, personal media, broad permission or original file mutation. Read-only one selected folder, direct image/video children, explicit request processing. Actual Android/Windows product-to-product private source browsing, production TLS and physical ColorOS grant/thumbnail reliability need later authorization and testing."
+}

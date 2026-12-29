@@ -1,0 +1,6 @@
+/repo/
+/target/
+/monitor.jar
+/espresso.jar
+/settings.xml
+/*.log
