@@ -9,15 +9,16 @@ import java.util.List;
  */
 final class RelayMobileSession implements RelayTransferActivity.Connection {
     private final Context app;private final RelayRegistry registry;private final RelayCrypto.Identity identity;private final RelayHttp http;private final File receipts;private final RelayEndpoint endpoint;
-    private RelayMobileSession(Context c,Integer port)throws Exception{
+    private RelayMobileSession(Context c,Integer port,RelayHttp.Gate active)throws Exception{
         app=c.getApplicationContext();registry=RelayLocal.registry(app);identity=RelayLocal.identity(app);
         if(registry==null||identity==null)throw new SecurityException("Approved device pairing required");
         registry.own(identity);receipts=new File(app.getFilesDir(),"device-incoming-receipts");
         endpoint=port==null?RelayLocal.endpoint(app):null;if(port==null&&endpoint==null)throw new SecurityException("No owner-approved relay endpoint");
-        http=port==null?RelayHttp.approved(endpoint,identity,registry,this::checkCurrent):RelayHttp.loopbackForTests(port,identity,registry,this::checkCurrent);
+        http=port==null?RelayHttp.approved(endpoint,identity,registry,()->{active.verify();checkCurrent();}):RelayHttp.loopbackForTests(port,identity,registry,()->{active.verify();checkCurrent();});
     }
-    static RelayMobileSession loopbackForTests(Context c,int port)throws Exception{return new RelayMobileSession(c,port);}
-    static RelayMobileSession connected(Context c)throws Exception{return new RelayMobileSession(c,null);}
+    static RelayMobileSession loopbackForTests(Context c,int port)throws Exception{return new RelayMobileSession(c,port,()->{});}
+    static RelayMobileSession connected(Context c)throws Exception{return new RelayMobileSession(c,null,()->{});}
+    static RelayMobileSession connected(Context c,RelayHttp.Gate active)throws Exception{return new RelayMobileSession(c,null,active);}
     private void checkCurrent()throws Exception{
         RelayRegistry r=RelayLocal.registry(app);RelayCrypto.Identity i=RelayLocal.identity(app);
         if(r==null||i==null||!r.fingerprint.equals(registry.fingerprint)||r.version!=registry.version||!i.peer.id.equals(identity.peer.id))throw new SecurityException("Device registry changed. Refresh before transfer.");

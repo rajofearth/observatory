@@ -17,9 +17,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Single manual mic capture; never started from boot, collector jobs, or notifications. */
 public final class AudioJournalService extends Service {
     static final String START="dev.observatory.journal.START",STOP="dev.observatory.journal.STOP",QUEUE="queue",PERMIT="visible_consent";
-    private static String approvedStart="";private static long approvedUntil;
-    static synchronized String approveStart(){approvedStart=java.util.UUID.randomUUID().toString();approvedUntil=SystemClock.elapsedRealtime()+10000;return approvedStart;}
-    private static synchronized boolean consumeStart(String supplied){boolean ok=!approvedStart.isEmpty()&&approvedStart.equals(supplied)&&SystemClock.elapsedRealtime()<=approvedUntil;approvedStart="";approvedUntil=0;return ok;}
+    private static String approvedStart="",approvedDesktop="";private static long approvedUntil;
+    static synchronized String approveStart(){return approveStart("");}
+    static synchronized String approveStart(String desktop){if(!desktop.isEmpty()&&!RelayCrypto.uuid(desktop))throw new SecurityException("Desktop selection");approvedDesktop=desktop;approvedStart=java.util.UUID.randomUUID().toString();approvedUntil=SystemClock.elapsedRealtime()+10000;return approvedStart;}
+    private static synchronized String consumeStart(String supplied){boolean ok=!approvedStart.isEmpty()&&approvedStart.equals(supplied)&&SystemClock.elapsedRealtime()<=approvedUntil;String to=ok?approvedDesktop:null;approvedDesktop="";approvedStart="";approvedUntil=0;return to;}
     static final String CHANNEL="observatory_audio_journal";
     private static final int NOTIFICATION=4937;
     static volatile boolean busy=false,recording=false;
@@ -29,7 +30,7 @@ public final class AudioJournalService extends Service {
     static volatile long acknowledgedBytes=0,queuedBytes=0;
     static final long SPOOL_LIMIT=24L*1024*1024;
     private int segmentMs=60000; // private deployment configuration, clamped below
-    private long segmentStarted;private String sessionId="";private int segmentIndex=0;
+    private long segmentStarted;private String sessionId="",automaticDesktop="",autoScope="";private int segmentIndex=0;
     private static final long GUARD_INTERVAL=5000;
     private HandlerThread thread;private Handler work,main;
     private MediaRecorder recorder;private PhoneStateListener phoneListener;
@@ -78,7 +79,7 @@ public final class AudioJournalService extends Service {
         if(i==null||!START.equals(i.getAction())&&!STOP.equals(i.getAction())){if(!busy)stopSelf();return START_NOT_STICKY;}
         if(STOP.equals(i.getAction())){if(busy)requestStop("Recording stopped.");else stopSelf();return START_NOT_STICKY;}
         if(busy||finishing.get())return START_NOT_STICKY; // duplicate or late taps cannot start a second microphone
-        if(!consumeStart(i.getStringExtra(PERMIT))){status="Recording can start only from visible consent controls.";stopSelf();return START_NOT_STICKY;}
+        automaticDesktop=consumeStart(i.getStringExtra(PERMIT));if(automaticDesktop==null){status="Recording can start only from visible consent controls.";stopSelf();return START_NOT_STICKY;}
         createdAt=System.currentTimeMillis();acknowledgedBytes=0;lastSessionElapsed=0;busy=true;status="Starting microphone…";consentedQueue=false;streamingActive=false; // unified journal never schedules legacy cloud audio
         if(!permission(this,Manifest.permission.RECORD_AUDIO)||!permission(this,Manifest.permission.READ_PHONE_STATE)||!visibleNotification(this)||inCall(this)){
             status="Recording unavailable: check mic, phone-state permission, notification or call.";busy=false;stopSelf();return START_NOT_STICKY;
@@ -98,6 +99,7 @@ public final class AudioJournalService extends Service {
             if(telephony!=null)telephony.listen(phoneListener,PhoneStateListener.LISTEN_CALL_STATE);
             battery=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){requestStop("Stopped to protect low battery.");}};
             registerReceiver(battery,new IntentFilter(Intent.ACTION_BATTERY_LOW),null,work);
+            if(!automaticDesktop.isEmpty())try{autoScope=AudioAutoJob.approve(this,sessionId,automaticDesktop).id;}catch(Exception e){requestStop("Automatic delivery unavailable. Stop previous approval or choose local-only recording.");return;}
             openSegment();
             work.postDelayed(guard,GUARD_INTERVAL);
         }catch(Exception e){requestStop("Couldn't start recording safely. Check call state, free space and microphone access.");}
@@ -141,7 +143,7 @@ public final class AudioJournalService extends Service {
         if(r!=null){try{if(callback!=null)r.unregisterAudioRecordingCallback(callback);}catch(Exception ignored){}try{if(hadStarted)r.stop();}catch(RuntimeException ignored){}finally{r.release();}}
         if(source!=null&&source.exists()){
             long duration=AudioJournalStore.validDuration(source);
-            if(duration>0&&hadStarted){AudioJournalStore.protect(this,activeId,duration,false,false,sessionId,segmentIndex++);source=null;activeId="";}
+            if(duration>0&&hadStarted){AudioJournalStore.protect(this,activeId,duration,false,false,sessionId,segmentIndex++);String finalizedClip=activeId;source=null;activeId="";AudioAutoJob.finalized(this,autoScope,finalizedClip);}
             else if(source.length()==0){source.delete();AudioJournalStore.file(this,activeId,".json").delete();source=null;activeId="";}
             else throw new IOException("Interrupted segment retained privately");
         }
@@ -170,6 +172,7 @@ public final class AudioJournalService extends Service {
         if(battery!=null)try{unregisterReceiver(battery);}catch(Exception ignored){}
         try{closeSegment();status=reason+" Recording saved privately.";}
         catch(Exception e){status="Recording retained privately. Protection failed; review before exporting.";}
+        AudioAutoJob.captureEnded(this,autoScope);autoScope="";automaticDesktop="";
         activeId="";lastSessionElapsed=startedElapsed==0?0:Math.max(0,SystemClock.elapsedRealtime()-startedElapsed);startedElapsed=0;consentedQueue=false;source=null;streamingActive=false;
         main.post(()->{stopForeground(STOP_FOREGROUND_REMOVE);busy=false;stopSelf();});
     }

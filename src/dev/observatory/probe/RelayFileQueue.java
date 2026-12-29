@@ -54,12 +54,16 @@ final class RelayFileQueue {
         if(!RelayCrypto.uuid(scope)||expires<=System.currentTimeMillis())throw new SecurityException("Media scope expired");
         return stageWithPurpose(root,source,name,MediaBrowseProtocol.MIME,"file",from,to,null,new JSONObject().put("scope",scope).put("expires_ms",expires));
     }
-    static synchronized Transfer stageAudio(File root,byte[] frame,String clip,RelayCrypto.Identity from,RelayCrypto.Peer to)throws Exception{
+    static synchronized Transfer stageAudio(File root,byte[] frame,String clip,RelayCrypto.Identity from,RelayCrypto.Peer to)throws Exception{return stageAudio(root,frame,clip,from,to,()->{});}
+    static synchronized Transfer stageAudio(File root,byte[] frame,String clip,RelayCrypto.Identity from,RelayCrypto.Peer to,RelayHttp.Gate gate)throws Exception{
+        gate.verify();
         String name=AudioJournalProtocol.filename(clip);AudioJournalProtocol.verified(frame,from.peer,to,name);
         for(Transfer previous:list(root))if(to.id.equals(previous.to())&&clip.equals(previous.audioClip()))return previous;
-        return stageWithPurpose(root,new ByteArrayInputStream(frame),name,AudioJournalProtocol.MIME,"audio",from,to,null,new JSONObject().put("clip_id",clip).put("recipient_id",to.id));
+        return stageWithPurpose(root,new ByteArrayInputStream(frame),name,AudioJournalProtocol.MIME,"audio",from,to,null,new JSONObject().put("clip_id",clip).put("recipient_id",to.id),gate);
     }
-    private static Transfer stageWithPurpose(File root,InputStream source,String name,String mime,String kind,RelayCrypto.Identity from,RelayCrypto.Peer to,Progress progress,JSONObject purpose)throws Exception{
+    private static Transfer stageWithPurpose(File root,InputStream source,String name,String mime,String kind,RelayCrypto.Identity from,RelayCrypto.Peer to,Progress progress,JSONObject purpose)throws Exception{return stageWithPurpose(root,source,name,mime,kind,from,to,progress,purpose,()->{});}
+    private static Transfer stageWithPurpose(File root,InputStream source,String name,String mime,String kind,RelayCrypto.Identity from,RelayCrypto.Peer to,Progress progress,JSONObject purpose,RelayHttp.Gate gate)throws Exception{
+        gate.verify();
         if("stats".equals(kind)!=StatsExportProtocol.MIME.equals(mime))throw new SecurityException("Reserved summary kind/MIME");
         if(!root.isDirectory()&&!root.mkdirs())throw new IOException("Could not open encrypted queue");
         if(spool(root)>MAX_SPOOL-RelayCrypto.MAX_FILE-1024*1024)throw new IOException("Local transfer queue is full.");
@@ -71,7 +75,7 @@ final class RelayFileQueue {
                 if(used==0){if(index==0)throw new IOException("Empty files are not supported.");break;}
                 total+=used;if(total>RelayCrypto.MAX_FILE)throw new IOException("File exceeds the 32 MiB lab limit.");
                 byte[] plain=Arrays.copyOf(buf,used);digest.update(plain);byte[] cipher=RelayCrypto.encrypt(key,prefix,id,index,plain);Arrays.fill(plain,(byte)0);
-                write(new File(partial,index+".bin"),cipher);chunks.put(new JSONObject().put("index",index).put("size",cipher.length).put("sha256",RelayCrypto.hash(cipher)));index++;
+                gate.verify();write(new File(partial,index+".bin"),cipher);chunks.put(new JSONObject().put("index",index).put("size",cipher.length).put("sha256",RelayCrypto.hash(cipher)));index++;
                 if(progress!=null)progress.bytes(total);if(used<buf.length)break;
             }
             Arrays.fill(buf,(byte)0);
@@ -81,7 +85,7 @@ final class RelayFileQueue {
             String signature=RelayCrypto.sign(from.signing.getPrivate(),"OBS1-MANIFEST",manifest);
             write(new File(partial,"manifest.json"),RelayCrypto.bytes(RelayCrypto.canonical(manifest)));write(new File(partial,"manifest.sig"),RelayCrypto.bytes(signature));
             if(purpose!=null)write(new File(partial,"audio".equals(kind)?"audio-purpose.json":"media-purpose.json"),RelayCrypto.bytes(RelayCrypto.canonical(purpose)));
-            Files.move(partial.toPath(),finalDir.toPath(),StandardCopyOption.ATOMIC_MOVE);done=true;
+            gate.verify();Files.move(partial.toPath(),finalDir.toPath(),StandardCopyOption.ATOMIC_MOVE);done=true;
             return new Transfer(finalDir,manifest,signature);
         }finally{Arrays.fill(key,(byte)0);if(!done)remove(partial);}
     }
