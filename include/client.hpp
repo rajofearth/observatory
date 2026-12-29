@@ -17,6 +17,7 @@ struct Destination{
  virtual ~Destination()=default;
  virtual bool privateControl()const{return false;}
  virtual bool privateStats()const{return false;}
+ virtual bool privateAudio()const{return false;}
  // Return prior exact stored receipt ONLY after rechecking durable local destination and hash.
  virtual J existing(const Manifest&,const Meta&)=0;
  virtual void begin(const Manifest&,const Meta&)=0; // explicit user-selected folder, no overwrite
