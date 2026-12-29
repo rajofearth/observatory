@@ -3,7 +3,7 @@ param([Parameter(Mandatory=$true)][string]$SourceDirectory)
 $ErrorActionPreference = 'Stop'
 $upstream = 'https://github.com/Ray-lea/Argus.git'
 $commit = 'f0cda7251b279cfd0b834b9e2bd7defce933efb6'
-$tree = '68ac734917862ae4e1a8e1d00002770ccf92b04d'
+$tree = 'aa24199b1ed6a7b910c22532f359583b24efd185'
 $dest = [IO.Path]::GetFullPath($SourceDirectory)
 if (Test-Path $dest) { throw "Choose a new empty source path: $dest" }
 & git clone --no-checkout --config core.autocrlf=false $upstream $dest

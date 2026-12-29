@@ -1,7 +1,7 @@
 From fca9fd73b05c8acbfdfc8b2b3257c0ea21162a9c Mon Sep 17 00:00:00 2001
 From: Observatory development <dev@local.invalid>
 Date: Tue, 29 Dec 2026 11:05:14 +0530
-Subject: [PATCH 1/5] Adapt Argus native GPUI platform to read-only Observatory
+Subject: [PATCH 1/7] Adapt Argus native GPUI platform to read-only Observatory
  dashboard
 
 ---
@@ -528,7 +528,7 @@ index 00000000..3fd6d3d0
 From 5e29952f7ed0c4515f20e8690b80618bfdfdba83 Mon Sep 17 00:00:00 2001
 From: Observatory development <dev@local.invalid>
 Date: Tue, 29 Dec 2026 11:09:37 +0530
-Subject: [PATCH 2/5] Reuse pinned Argus palette and bound concurrent UI
+Subject: [PATCH 2/7] Reuse pinned Argus palette and bound concurrent UI
  requests
 
 ---
@@ -636,7 +636,7 @@ index 3fd6d3d0..38853aca 100644
 From 29976f5db3027605f544503a7c26e4694d882ece Mon Sep 17 00:00:00 2001
 From: Observatory development <dev@local.invalid>
 Date: Tue, 29 Dec 2026 11:12:49 +0530
-Subject: [PATCH 3/5] Prevent Windows min max macros from shadowing journal
+Subject: [PATCH 3/7] Prevent Windows min max macros from shadowing journal
  model
 
 ---
@@ -679,7 +679,7 @@ index 54f374ed..cab7cfdc 100644
 From 0c1a509a9add9dedd5f00e27c2bf7045b32ddbf6 Mon Sep 17 00:00:00 2001
 From: Observatory development <dev@local.invalid>
 Date: Tue, 29 Dec 2026 11:13:05 +0530
-Subject: [PATCH 4/5] Validate ASCII civil date before narrowing bridge
+Subject: [PATCH 4/7] Validate ASCII civil date before narrowing bridge
  arguments
 
 ---
@@ -708,7 +708,7 @@ index cab7cfdc..e7eb5849 100644
 From 81b656dbd8a68af64e7864be732e77ca5a2f6b0b Mon Sep 17 00:00:00 2001
 From: Observatory development <dev@local.invalid>
 Date: Tue, 29 Dec 2026 11:24:11 +0530
-Subject: [PATCH 5/5] Fix reserved Rust 2024 generation identifier in real
+Subject: [PATCH 5/7] Fix reserved Rust 2024 generation identifier in real
  Windows build
 
 ---
@@ -739,6 +739,398 @@ index 38853aca..0d42e2bb 100644
     }cx.notify();
    }
    fn choose(&mut self,cx:&mut Context<Self>){
+-- 
+2.56.1
+
+
+From 568afae5483cad7d6e6afd3af8127591ea6fedc0 Mon Sep 17 00:00:00 2001
+From: Observatory development <dev@local.invalid>
+Date: Tue, 29 Dec 2026 12:21:36 +0530
+Subject: [PATCH 6/7] Fix disconnected navigation and test real journal view
+ transitions
+
+---
+ Cargo.lock                                    |   1 +
+ src-observatory/Cargo.toml                    |   3 +
+ src-observatory/src/lib.rs                    |  45 +++++-
+ src-observatory/src/main.rs                   | 131 ++++++++++++++----
+ .../tests/Make-SyntheticJournal.ps1           |  29 ++++
+ 5 files changed, 179 insertions(+), 30 deletions(-)
+ create mode 100644 src-observatory/tests/Make-SyntheticJournal.ps1
+
+diff --git a/Cargo.lock b/Cargo.lock
+index b1388729..63691a7b 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -3249,6 +3249,7 @@ name = "observatory-gpui"
+ version = "0.1.0"
+ dependencies = [
+  "argus-gpui",
++ "gpui",
+  "serde",
+  "serde_json",
+  "time",
+diff --git a/src-observatory/Cargo.toml b/src-observatory/Cargo.toml
+index 096ceeb0..682bb192 100644
+--- a/src-observatory/Cargo.toml
++++ b/src-observatory/Cargo.toml
+@@ -13,3 +13,6 @@ time = {version="0.3", features=["formatting","parsing","macros"]}
+ 
+ [target.'cfg(windows)'.dependencies]
+ gpui-kit = {package="argus-gpui", path="../crates/argus-gpui"}
++
++[target.'cfg(windows)'.dev-dependencies]
++gpui = {version="=0.3.0", features=["test-support"]}
+diff --git a/src-observatory/src/lib.rs b/src-observatory/src/lib.rs
+index 8647cc93..eb37c570 100644
+--- a/src-observatory/src/lib.rs
++++ b/src-observatory/src/lib.rs
+@@ -27,4 +27,47 @@ impl Snapshot {
+ }
+ pub fn duration(ms:u64)->String {let m=ms/60000; if m==0 && ms>0 {return "<1m".into()}format!("{}h {:02}m",m/60,m%60)}
+ pub fn clock(ms:i64)->String {let m=(ms/60000+330).rem_euclid(1440); format!("{:02}:{:02}",m/60,m%60)}
+-#[cfg(test)] mod tests {use super::*;#[test]fn units(){assert_eq!(duration(3_660_000),"1h 01m");assert_eq!(clock(-19_800_000),"00:00");}}
++#[derive(Clone,Copy,Debug,PartialEq,Eq)]
++pub enum Page { Overview, Applications, Timeline }
++impl Page {
++ pub const ALL:[Self;3]=[Self::Overview,Self::Applications,Self::Timeline];
++ pub fn id(self)->&'static str {match self{Self::Overview=>"overview",Self::Applications=>"apps",Self::Timeline=>"timeline"}}
++ pub fn title(self)->&'static str {match self{Self::Overview=>"Overview",Self::Applications=>"Applications",Self::Timeline=>"Timeline"}}
++ pub fn description(self)->&'static str {match self{
++  Self::Overview=>"Active and observed time, recent application activity, and the latest recorded CPU, memory and battery samples.",
++  Self::Applications=>"Application names and total foreground time for the selected day.",
++  Self::Timeline=>"Recorded activity intervals, idle and lock periods, and browser domains when available.",
++ }}
++ pub fn missing(self)->&'static str {match self{
++  Self::Overview=>"No journal connected. Overview metrics are unknown.",
++  Self::Applications=>"No journal connected. Application activity is unavailable.",
++  Self::Timeline=>"No journal connected. Recorded intervals are unavailable.",
++ }}
++}
++#[derive(Clone,Copy,Debug,PartialEq,Eq)]
++pub struct Navigation {pub selected:Page,pub row_page:usize}
++impl Default for Navigation {fn default()->Self{Self{selected:Page::Overview,row_page:0}}}
++impl Navigation {pub fn select(&mut self,page:Page){if self.selected!=page{self.selected=page;self.row_page=0;}}}
++#[derive(Clone,Copy,Debug,PartialEq,Eq)]
++pub enum Connection {NotConnected,Loading,Error,Missing,Ready}
++impl Connection {
++ pub fn from_state(has_scope:bool,loading:bool,error:bool,data:Option<&Snapshot>)->Self{
++  if !has_scope {Self::NotConnected}
++  else if loading {Self::Loading}
++  else if error {Self::Error}
++  else if let Some(d)=data {if d.timeline_missing&&d.health_missing{Self::Missing}else{Self::Ready}}
++  else {Self::Loading}
++ }
++}
++#[cfg(test)]
++mod tests {
++ use super::*;
++ #[test] fn units(){assert_eq!(duration(3_660_000),"1h 01m");assert_eq!(clock(-19_800_000),"00:00");}
++ #[test] fn disconnected_navigation_distinct(){
++  let mut nav=Navigation::default();let mut messages=std::collections::HashSet::new();
++  for page in Page::ALL {nav.row_page=3;if page!=nav.selected {nav.select(page);assert_eq!(nav.row_page,0);}assert_eq!(nav.selected,page);assert!(messages.insert(nav.selected.missing()));
++   assert_eq!(Connection::from_state(false,false,false,None),Connection::NotConnected);}
++  assert_eq!(messages.len(),3);assert_eq!(nav.selected,Page::Timeline);
++ }
++ #[test] fn loading_and_error_states(){assert_eq!(Connection::from_state(true,true,false,None),Connection::Loading);assert_eq!(Connection::from_state(true,false,true,None),Connection::Error);}
++}
+diff --git a/src-observatory/src/main.rs b/src-observatory/src/main.rs
+index 0d42e2bb..bed3fd89 100644
+--- a/src-observatory/src/main.rs
++++ b/src-observatory/src/main.rs
+@@ -5,12 +5,11 @@ fn main(){eprintln!("Observatory uses the native Windows GPUI platform");}
+ fn main(){ui::run();}
+ #[cfg(windows)]
+ mod ui {
+- use gpui_kit::{*,base::Button,component::{Theme,ThemeMode}};
+- use observatory_gpui::{Snapshot,duration,clock};
++ use gpui_kit::{*,base::{Button,Tab,Tabs},component::{Theme,ThemeMode}};
++ use observatory_gpui::{Snapshot,Page,Navigation,Connection,duration,clock};
+  use std::{path::PathBuf,io::Read,process::{Command,Stdio},os::windows::process::CommandExt,time::{Instant,Duration}};
+  use time::{Date,OffsetDateTime};
+  const FMT:&[time::format_description::FormatItem<'static>]=time::macros::format_description!("[year]-[month]-[day]");
+- #[derive(Clone,Copy,PartialEq)] enum Tab{Overview,Apps,Timeline}
+  struct Palette{bg:Hsla,ink:Hsla,muted:Hsla,accent:Hsla,line:Hsla,layer:Hsla,hover:Hsla}
+  impl Palette{fn new(window:&Window)->Self{let dark=matches!(window.appearance(),WindowAppearance::Dark|WindowAppearance::VibrantDark);
+  // Adapted from upstream src-gpui/src/frontend/theme.rs (AGPL).
+@@ -24,7 +23,9 @@ mod ui {
+  Self{bg:c("window-bg"),ink:c("ink"),muted:c("ink-2"),accent:c("accent"),line:c("stroke-strong"),layer:c("layer-strong"),hover:c("hover-strong")}}
+  }
+  fn read_day(scope:PathBuf,date:String)->Result<Snapshot,String>{
+-  let exe=std::env::current_exe().map_err(|_|"Application directory unavailable")?.with_file_name("Observatory-Dashboard-Bridge-arm64.exe");
++  let exe=std::env::current_exe().map_err(|_|"Application directory unavailable")?.with_file_name("Observatory-Dashboard-Bridge-arm64.exe");read_day_with(exe,scope,date)
++ }
++ fn read_day_with(exe:PathBuf,scope:PathBuf,date:String)->Result<Snapshot,String>{
+   let mut child=Command::new(exe).arg(scope).arg(&date).creation_flags(0x08000000).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_|"Local reader is unavailable")?;
+   let out=child.stdout.take().ok_or("Reader pipe unavailable")?;
+   let t=std::thread::spawn(move||{let mut b=Vec::new();out.take(8*1024*1024+1).read_to_end(&mut b).map(|_|b)});
+@@ -36,19 +37,23 @@ mod ui {
+   let buf=t.join().map_err(|_|"Reader failed")?.map_err(|_|"Reader output unavailable")?;
+   if !status.success(){return Err("Journal read failed. Check the selected folder and date.".into())}Snapshot::parse(&buf,&date)
+  }
+- struct Dashboard{scope:Option<PathBuf>,date:Date,tab:Tab,data:Option<Snapshot>,error:Option<String>,loading:bool,generation:u64,page:usize,_appearance:Subscription,focus:FocusHandle}
++ struct Dashboard{scope:Option<PathBuf>,date:Date,nav:Navigation,local_candidate:Option<PathBuf>,data:Option<Snapshot>,error:Option<String>,loading:bool,generation:u64,_appearance:Subscription,focus:FocusHandle}
+  impl Dashboard{
+   fn new(window:&mut Window,cx:&mut Context<Self>)->Self{
+    let mut args=std::env::args_os().skip(1);let scope=args.next().map(PathBuf::from);
+    let today=OffsetDateTime::now_utc().to_offset(time::macros::offset!(+5:30)).date();
+    let date=args.next().and_then(|s|s.to_str().and_then(|s|Date::parse(s,FMT).ok())).unwrap_or(today);
++   let candidate=std::env::var_os("LOCALAPPDATA").map(PathBuf::from).map(|p|p.join("ObservatoryPC")).filter(|p|p.is_dir());
++   Self::new_for(scope,date,candidate,window,cx)
++  }
++  fn new_for(scope:Option<PathBuf>,date:Date,local_candidate:Option<PathBuf>,window:&mut Window,cx:&mut Context<Self>)->Self{
+    let dark=matches!(window.appearance(),WindowAppearance::Dark|WindowAppearance::VibrantDark);
+    Theme::change(if dark{ThemeMode::Dark}else{ThemeMode::Light},Some(window),cx);
+    let appearance=cx.observe_window_appearance(window,|_,window,cx|{let dark=matches!(window.appearance(),WindowAppearance::Dark|WindowAppearance::VibrantDark);Theme::change(if dark{ThemeMode::Dark}else{ThemeMode::Light},Some(window),cx);cx.notify();});
+-   let focus=cx.focus_handle();focus.focus(window,cx);let mut s=Self{scope,date,tab:Tab::Overview,data:None,error:None,loading:false,generation:0,page:0,_appearance:appearance,focus};s.reload(cx);s
++   let focus=cx.focus_handle();focus.focus(window,cx);let mut s=Self{scope,date,nav:Navigation::default(),local_candidate,data:None,error:None,loading:false,generation:0,_appearance:appearance,focus};s.reload(cx);s
+   }
+   fn reload(&mut self,cx:&mut Context<Self>){
+-   if self.loading{return;} self.generation+=1;self.page=0;self.data=None;self.error=None;self.loading=false;
++   if self.loading{return;} self.generation+=1;self.nav.row_page=0;self.data=None;self.error=None;self.loading=false;
+    if let Some(scope)=self.scope.clone(){self.loading=true;let generation=self.generation;let date=self.date.format(FMT).unwrap();
+     let task=cx.background_executor().spawn(async move{read_day(scope,date)});
+     cx.spawn(async move|weak,cx|{let result=task.await;let _=weak.update(cx,|s,cx|{if s.generation==generation{s.loading=false;match result{Ok(d)=>s.data=Some(d),Err(e)=>s.error=Some(e)}cx.notify();}});}).detach();
+@@ -58,47 +63,115 @@ mod ui {
+    if self.loading{return;} let task=cx.prompt_for_paths(PathPromptOptions{files:false,directories:true,multiple:false,prompt:Some("Select the local Observatory journal directory".into())});
+    cx.spawn(async move|weak,cx|{if let Ok(Ok(Some(paths)))=task.await {if let Some(path)=paths.into_iter().next(){let _=weak.update(cx,|s,cx|{s.scope=Some(path);s.reload(cx);});}}}).detach();
+   }
+-  fn select(&mut self,tab:Tab,cx:&mut Context<Self>){self.tab=tab;self.page=0;cx.notify();}
++  fn select(&mut self,page:Page,cx:&mut Context<Self>){self.nav.select(page);cx.notify();}
++  fn use_local(&mut self,cx:&mut Context<Self>){if !self.loading{if let Some(path)=self.local_candidate.clone(){self.scope=Some(path);self.reload(cx);}}}
++  fn connection(&self)->Connection{Connection::from_state(self.scope.is_some(),self.loading,self.error.is_some(),self.data.as_ref())}
+   fn btn(id:&'static str,label:&'static str,p:&Palette)->Button{let hover=p.hover;Button::new(id).h(px(32.)).px(px(12.)).rounded(px(4.)).border_1().border_color(p.line).bg(p.layer).text_color(p.ink).hover(move|s|s.bg(hover)).accessibility_label(label).child(label)}
+  }
+- fn metric(label:&str,value:String,p:&Palette)->Div{div().flex_1().min_w(px(100.)).flex().flex_col().gap(px(6.)).p(px(14.)).border_r_1().border_color(p.line).text_color(p.muted).child(label.to_owned()).child(div().text_size(px(28.)).text_color(p.ink).child(value))}
++ fn metric(label:&str,value:String,p:&Palette)->Div{div().role(Role::Group).aria_label(format!("{label}: {value}")).flex_1().min_w(px(100.)).flex().flex_col().gap(px(6.)).p(px(14.)).border_r_1().border_color(p.line).text_color(p.muted).child(label.to_owned()).child(div().text_size(px(28.)).text_color(p.ink).child(value))}
+  fn percent(n:Option<u16>)->String{n.map(|v|format!("{}.{:01}%",v/10,v%10)).unwrap_or("—".into())}
+  impl Render for Dashboard{
+   fn render(&mut self,window:&mut Window,cx:&mut Context<Self>)->impl IntoElement{
+    let p=Palette::new(window);
+-   let mut nav=div().flex().items_center().gap(px(20.)).h(px(48.)).px(px(16.)).border_b_1().border_color(p.line);
+-   for (id,label,tab) in [("overview","Overview",Tab::Overview),("apps","Applications",Tab::Apps),("timeline","Timeline",Tab::Timeline)]{
+-     let chosen=self.tab==tab;let hover=p.hover;
+-     nav=nav.child(Button::new(id).h_full().px(px(12.)).text_color(if chosen{p.accent}else{p.ink}).border_b_2().border_color(if chosen{p.accent}else{p.bg}).hover(move|s|s.bg(hover)).accessibility_label(label).child(label).on_click(cx.listener(move|s,_,_,cx|s.select(tab,cx))));
++   let mut nav=Tabs::new("primary-navigation").flex().items_center().gap(px(4.)).h(px(48.)).px(px(16.)).border_b_1().border_color(p.line);
++   for page in Page::ALL {
++     let chosen=self.nav.selected==page;
++     nav=nav.child(Tab::new(page.id()).selected(chosen).w(px(134.)).h_full().px(px(12.)).text_color(if chosen{p.accent}else{p.ink}).border_b_2().border_color(if chosen{p.accent}else{p.bg}).bg(if chosen{p.layer}else{p.bg}).accessibility_label(page.title()).child(page.title()).on_click(cx.listener(move|s,_,_,cx|s.select(page,cx))));
+    }
+-   let toolbar=div().flex().items_center().gap(px(8.)).p(px(16.)).child(Self::btn("previous","Previous",&p).disabled(self.loading).on_click(cx.listener(|s,_,_,cx|if !s.loading {if let Some(d)=s.date.previous_day(){s.date=d;s.reload(cx)}}))).child(div().flex_1().child(self.date.format(FMT).unwrap())).child(Self::btn("next","Next",&p).disabled(self.loading).on_click(cx.listener(|s,_,_,cx|if !s.loading {if let Some(d)=s.date.next_day(){s.date=d;s.reload(cx)}}))).child(Self::btn("refresh","Refresh",&p).disabled(self.loading).on_click(cx.listener(|s,_,_,cx|s.reload(cx)))).child(Self::btn("source","Choose journal",&p).disabled(self.loading).on_click(cx.listener(|s,_,_,cx|s.choose(cx))));
++   let toolbar=div().flex().items_center().gap(px(8.)).p(px(16.)).child(Self::btn("previous","Previous",&p).disabled(self.loading||self.scope.is_none()).on_click(cx.listener(|s,_,_,cx|if !s.loading {if let Some(d)=s.date.previous_day(){s.date=d;s.reload(cx)}}))).child(div().flex_1().child(self.date.format(FMT).unwrap())).child(Self::btn("next","Next",&p).disabled(self.loading||self.scope.is_none()).on_click(cx.listener(|s,_,_,cx|if !s.loading {if let Some(d)=s.date.next_day(){s.date=d;s.reload(cx)}}))).child(Self::btn("refresh","Refresh",&p).disabled(self.loading||self.scope.is_none()).on_click(cx.listener(|s,_,_,cx|s.reload(cx)))).child(Self::btn("source","Choose folder",&p).disabled(self.loading).on_click(cx.listener(|s,_,_,cx|s.choose(cx))));
+    let mut body=div().id("content").flex_1().min_h(px(0.)).overflow_y_scroll().flex().flex_col().gap(px(12.)).p(px(16.));
+-   if self.loading{body=body.child("Reading local encrypted journal…");}
+-   else if let Some(error)=&self.error{body=body.child(div().text_size(px(20.)).child("Journal unavailable")).child(error.clone());}
+-   else if let Some(d)=&self.data{
++   let page=self.nav.selected;
++   body=body.child(div().role(Role::Heading).aria_label(page.title()).text_size(px(26.)).child(page.title())).child(div().text_color(p.muted).child(page.description()));
++   let connection=self.connection();
++   if connection==Connection::Loading{body=body.child(div().p(px(16.)).border_1().border_color(p.line).child("Reading local encrypted journal…"));}
++   else if connection==Connection::Error{body=body.child(div().flex().flex_col().gap(px(8.)).p(px(16.)).border_1().border_color(p.line).child(div().text_size(px(20.)).child("Journal unavailable")).child(self.error.clone().unwrap_or_default()).child(Self::btn("retry","Retry",&p).on_click(cx.listener(|s,_,_,cx|s.reload(cx)))));}
++   else if connection==Connection::Missing{body=body.child(div().p(px(16.)).border_1().border_color(p.line).child("No journal files were found for the selected date. Choose another date or folder. No activity is inferred."));}
++   else if connection==Connection::Ready{let d=self.data.as_ref().expect("ready snapshot");
+     if d.trailing{body=body.child(div().text_color(p.muted).child("Partial trailing record ignored. Complete authenticated records only."));}
+     if d.timeline_missing{body=body.child("No timeline journal for this day. Activity is unknown, not zero.");}
+-    if self.tab==Tab::Overview{
+-     body=body.child(div().text_size(px(26.)).child("Daily overview")).child(div().flex().flex_wrap().border_1().border_color(p.line).rounded(px(4.)).bg(p.layer)
++    if self.nav.selected==Page::Overview{
++     body=body.child(div().flex().flex_wrap().border_1().border_color(p.line).rounded(px(4.)).bg(p.layer)
+        .child(metric("Active",if d.timeline_missing{"—".into()}else{duration(d.active_ms)},&p)).child(metric("Observed",if d.timeline_missing{"—".into()}else{duration(d.observed_ms)},&p)).child(metric("CPU · last",percent(d.cpu_tenths),&p)).child(metric("RAM · last",percent(d.memory_tenths),&p)).child(metric("Battery · last",percent(d.battery_tenths),&p)));
+      if d.health_missing{body=body.child("No health samples for this day.");}
+     }
+-    if self.tab!=Tab::Timeline{
++    if self.nav.selected!=Page::Timeline{
+      body=body.child(div().text_size(px(18.)).child("Application activity"));
+-     let limit=if self.tab==Tab::Overview{8}else{60};
+-     for a in d.apps.iter().skip(if self.tab==Tab::Overview{0}else{self.page*60}).take(limit){
+-      body=body.child(div().flex().items_center().gap(px(12.)).p(px(10.)).border_b_1().border_color(p.line).child(div().flex_1().overflow_hidden().child(a.name.clone())).child(duration(a.ms)).child(div().w(px(90.)).h(px(4.)).bg(p.line).child(div().h_full().w(px(90.*a.ms as f32/d.active_ms.max(1) as f32)).bg(p.accent))));
++     let limit=if self.nav.selected==Page::Overview{8}else{60};
++     for a in d.apps.iter().skip(if self.nav.selected==Page::Overview{0}else{self.nav.row_page*60}).take(limit){
++      body=body.child(div().role(Role::Group).aria_label(format!("{}: {}",a.name,duration(a.ms))).flex().items_center().gap(px(12.)).p(px(10.)).border_b_1().border_color(p.line).child(div().flex_1().overflow_hidden().child(a.name.clone())).child(duration(a.ms)).child(div().w(px(90.)).h(px(4.)).bg(p.line).child(div().h_full().w(px(90.*a.ms as f32/d.active_ms.max(1) as f32)).bg(p.accent))));
+      }if d.apps.is_empty(){body=body.child("No application activity in available records.");}
+     }else{
+      body=body.child(div().text_size(px(18.)).child("Recorded intervals · IST"));
+-     for r in d.rows.iter().skip(self.page*60).take(60){
+-      body=body.child(div().flex().gap(px(12.)).p(px(10.)).border_b_1().border_color(p.line).child(div().w(px(112.)).text_color(p.muted).child(format!("{} – {}",clock(r.start),clock(r.end)))).child(div().w(px(90.)).child(r.state.clone())).child(div().flex_1().overflow_hidden().child(if r.domain.is_empty(){r.app.clone()}else{format!("{} · {}",r.app,r.domain)})));
++     for r in d.rows.iter().skip(self.nav.row_page*60).take(60){
++      body=body.child(div().role(Role::Group).aria_label(format!("{} – {} {} {}",clock(r.start),clock(r.end),r.state,r.app)).flex().gap(px(12.)).p(px(10.)).border_b_1().border_color(p.line).child(div().w(px(112.)).text_color(p.muted).child(format!("{} – {}",clock(r.start),clock(r.end)))).child(div().w(px(90.)).child(r.state.clone())).child(div().flex_1().overflow_hidden().child(if r.domain.is_empty(){r.app.clone()}else{format!("{} · {}",r.app,r.domain)})));
+      }if d.rows.is_empty(){body=body.child("No recorded intervals.");}
+     }
+-    let count=if self.tab==Tab::Apps{d.apps.len()}else if self.tab==Tab::Timeline{d.rows.len()}else{0};
+-    if count>60{let page=self.page;body=body.child(div().flex().items_center().gap(px(8.)).child(Self::btn("page-prev","Previous rows",&p).disabled(page==0).on_click(cx.listener(|s,_,_,cx|{s.page=s.page.saturating_sub(1);cx.notify()}))).child(format!("{}–{} of {}",page*60+1,((page+1)*60).min(count),count)).child(Self::btn("page-next","Next rows",&p).disabled((page+1)*60>=count).on_click(cx.listener(move|s,_,_,cx|{if (s.page+1)*60<count{s.page+=1;cx.notify()}}))));}
+-   }else{body=body.child(div().text_size(px(26.)).child("Your activity, locally")).child("Select an Observatory journal folder to view actual recorded activity. No data is loaded automatically.").child(Self::btn("open-source","Choose journal",&p).on_click(cx.listener(|s,_,_,cx|s.choose(cx))));}
+-   div().size_full().flex().flex_col().bg(p.bg).text_color(p.ink).text_size(px(13.)).track_focus(&self.focus).on_key_down(cx.listener(|s,e:&KeyDownEvent,_,cx|{if e.keystroke.modifiers.control{match e.keystroke.key.as_str(){"1"=>s.select(Tab::Overview,cx),"2"=>s.select(Tab::Apps,cx),"3"=>s.select(Tab::Timeline,cx),"r"=>s.reload(cx),_=>{}}}})).child(nav).child(toolbar).child(body).child(div().h(px(28.)).px(px(16.)).flex().items_center().border_t_1().border_color(p.line).text_color(p.muted).child("Windows journal · Read-only · Local only"))
++    let count=if self.nav.selected==Page::Applications{d.apps.len()}else if self.nav.selected==Page::Timeline{d.rows.len()}else{0};
++    if count>60{let page=self.nav.row_page;body=body.child(div().flex().items_center().gap(px(8.)).child(Self::btn("page-prev","Previous rows",&p).disabled(page==0).on_click(cx.listener(|s,_,_,cx|{s.nav.row_page=s.nav.row_page.saturating_sub(1);cx.notify()}))).child(format!("{}–{} of {}",page*60+1,((page+1)*60).min(count),count)).child(Self::btn("page-next","Next rows",&p).disabled((page+1)*60>=count).on_click(cx.listener(move|s,_,_,cx|{if (s.nav.row_page+1)*60<count{s.nav.row_page+=1;cx.notify()}}))));}
++   }else{
++    let mut connect=div().role(Role::Group).aria_label(page.missing()).flex().flex_col().gap(px(12.)).max_w(px(570.)).p(px(20.)).bg(p.layer).border_1().border_color(p.line).rounded(px(6.))
++       .child(div().text_size(px(18.)).child(page.missing()))
++       .child("Connect the local journal to see recorded activity. Nothing is read until you select a folder.");
++    let mut actions=div().flex().flex_wrap().gap(px(8.));
++    if self.local_candidate.is_some(){actions=actions.child(Self::btn("use-local","Use local journal",&p).on_click(cx.listener(|s,_,_,cx|s.use_local(cx))));}
++    actions=actions.child(Self::btn("open-source","Choose another folder",&p).on_click(cx.listener(|s,_,_,cx|s.choose(cx))));
++    connect=connect.child(actions);
++    if self.local_candidate.is_none(){connect=connect.child(div().text_color(p.muted).child("The default ObservatoryPC directory was not found. Choose your collector’s journal folder."));}
++    body=body.child(connect);
++   }
++   div().size_full().flex().flex_col().bg(p.bg).text_color(p.ink).text_size(px(13.)).track_focus(&self.focus).on_key_down(cx.listener(|s,e:&KeyDownEvent,_,cx|{if e.keystroke.modifiers.control{match e.keystroke.key.as_str(){"1"=>s.select(Page::Overview,cx),"2"=>s.select(Page::Applications,cx),"3"=>s.select(Page::Timeline,cx),"r"=>s.reload(cx),_=>{}}}})).child(nav).child(toolbar).child(body).child(div().h(px(28.)).px(px(16.)).flex().items_center().border_t_1().border_color(p.line).text_color(p.muted).child(if self.scope.is_some(){"Windows journal · Folder selected · Read-only"}else{"Windows journal · Not connected · Local only"}))
++  }
++ }
++ #[cfg(test)]
++ mod regression {
++  use super::*;
++  fn draw_tree(cx:&mut gpui::VisualTestContext)->String{
++   cx.update(|window,cx|window.draw(cx).clear(cx));cx.update(|window,_|window.debug_a11y_tree_json()).expect("accessibility tree")
++  }
++  fn click_page(cx:&mut gpui::VisualTestContext,page:Page){
++   let index=Page::ALL.iter().position(|p|*p==page).unwrap();
++   cx.simulate_click(point(px(60.+138.*index as f32),px(24.)),Modifiers::default());
++  }
++  fn selected_tree(tree:&str,page:Page){
++   let json:serde_json::Value=serde_json::from_str(tree).unwrap();
++   let nodes=json["nodes"].as_object().expect("accessibility nodes");
++   let selected=nodes.values().find(|n|n["aria"]["role"]=="Tab"&&n["aria"]["selected"]==true).expect("one selected tab");
++   assert!(selected.to_string().contains(page.title()),"selected tab did not change: {selected}");
++  }
++  #[gpui::test]
++  fn navigation_and_actual_dpapi_journal(cx:&mut gpui::TestAppContext){
++   // CI supplies only disposable synthetic fixture paths. Never use system journals.
++   let date=Date::parse("2026-12-27",FMT).unwrap();
++   cx.update(|cx|{gpui_kit::init(cx);gpui_kit::base::LayoutDirection::Ltr.set_global(cx);});
++   let (view,cx)=cx.add_window_view(|window,cx|Dashboard::new_for(None,date,None,window,cx));
++   cx.simulate_accessibility_activation();
++   for page in Page::ALL{
++    let _=draw_tree(cx);click_page(cx,page);
++    let tree=draw_tree(cx);
++    cx.update(|_,cx|{let s=view.read(cx);assert_eq!(s.nav.selected,page);assert_eq!(s.connection(),Connection::NotConnected);assert!(s.scope.is_none());});
++    selected_tree(&tree,page);assert!(tree.contains(page.missing()),"missing tab-specific panel");
++   }
++   let Some(scope)=std::env::var_os("OBS_QA_SCOPE") else{
++    assert!(std::env::var_os("CI").is_none(),"CI must supply encrypted fixture");
++    return;
++   };
++   let scope=PathBuf::from(scope);
++   let empty=PathBuf::from(std::env::var_os("OBS_QA_EMPTY_SCOPE").expect("empty fixture directory"));
++   let bridge=PathBuf::from(std::env::var_os("OBS_QA_BRIDGE").expect("built native bridge"));
++   let data=read_day_with(bridge.clone(),scope.clone(),"2026-12-27".into()).expect("actual DPAPI journal");
++   assert_eq!(data.active_ms,180000);assert_eq!(data.observed_ms,240000);assert_eq!(data.apps.len(),2);assert_eq!(data.rows.len(),3);
++   assert_eq!(data.cpu_tenths,Some(125));assert_eq!(data.memory_tenths,Some(500));assert_eq!(data.battery_tenths,Some(750));
++   let missing=read_day_with(bridge,empty.clone(),"2026-12-27".into()).expect("empty directory");
++   assert!(missing.timeline_missing&&missing.health_missing&&missing.rows.is_empty());
++   cx.update(|_,cx|view.update(cx,|s,cx|{s.scope=Some(empty);s.data=Some(missing);cx.notify();}));
++   let _=draw_tree(cx);
++   cx.update(|_,cx|assert_eq!(view.read(cx).connection(),Connection::Missing));
++   cx.update(|_,cx|view.update(cx,|s,cx|{s.scope=Some(scope);s.data=Some(data);cx.notify();}));
++   for (page,expected) in [(Page::Overview,"Active: 0h 03m"),(Page::Applications,"Synthetic Editor: 0h 02m"),(Page::Timeline,"00:00 – 00:02 active Synthetic Editor")]{
++    let _=draw_tree(cx);click_page(cx,page);let tree=draw_tree(cx);
++    cx.update(|_,cx|{let s=view.read(cx);assert_eq!(s.nav.selected,page);assert_eq!(s.connection(),Connection::Ready);});
++    selected_tree(&tree,page);assert!(tree.contains(expected),"expected {expected} in {page:?} accessibility tree");
++   }
+   }
+  }
+  pub fn run(){gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(|cx|{gpui_kit::init(cx);gpui_kit::base::LayoutDirection::Ltr.set_global(cx);let options=WindowOptions{window_bounds:Some(WindowBounds::centered(None,size(px(1120.),px(760.)),cx)),titlebar:Some(TitlebarOptions{title:Some("Observatory".into()),appears_transparent:false,traffic_light_position:None}),window_min_size:Some(size(px(660.),px(460.))),window_background:WindowBackgroundAppearance::Opaque,..Default::default()};let opened=gpui_kit::open_window(options,cx,|window,cx|cx.new(|cx|Dashboard::new(window,cx)));cx.spawn(async move|_|{let _=opened.await;}).detach();});}
+diff --git a/src-observatory/tests/Make-SyntheticJournal.ps1 b/src-observatory/tests/Make-SyntheticJournal.ps1
+new file mode 100644
+index 00000000..ffc9f2a4
+--- /dev/null
++++ b/src-observatory/tests/Make-SyntheticJournal.ps1
+@@ -0,0 +1,29 @@
++param([Parameter(Mandatory=$true)][string]$Root)
++$ErrorActionPreference='Stop'
++if (Test-Path -LiteralPath $Root) {throw 'Synthetic test needs a new directory'}
++$fixture = Join-Path $Root 'journal'
++$empty = Join-Path $Root 'empty'
++New-Item -ItemType Directory -Path $fixture,$empty | Out-Null
++$day='2026-12-27'
++$lo=[DateTimeOffset]::ParseExact('2026-12-27T00:00:00+05:30','yyyy-MM-ddTHH:mm:sszzz',[Globalization.CultureInfo]::InvariantCulture).ToUnixTimeMilliseconds()
++function Record([long]$a,[long]$b,[string]$status,$app,$domain) {
++  [ordered]@{start_ms=$lo+$a;end_ms=$lo+$b;day=$day;state=[ordered]@{status=$status;app=$app;domain=$domain;audible=$false}}
++}
++$records=@(
++  (Record 0 120000 'active' 'Synthetic Editor' $null)
++  (Record 120000 180000 'active' 'Synthetic Browser' 'example.test')
++  (Record 180000 240000 'idle' $null $null)
++)
++$health=@([ordered]@{at_ms=$lo+240000;ac_power=$false;battery_percent=75;remaining_battery_s=$null;cpu_percent=12.5;memory_total_bytes=8589934592L;memory_used_bytes=4294967296L;network_rx_delta=0;network_tx_delta=0;network_hardware_interfaces=0;disks=@()})
++function Encrypt-Records($records,[string]$file) {
++  $lines=foreach ($record in $records) {
++    $json=$record | ConvertTo-Json -Depth 10 -Compress
++    $bytes=[Text.Encoding]::UTF8.GetBytes($json)
++    $cipher=[Security.Cryptography.ProtectedData]::Protect($bytes,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)
++    [Convert]::ToHexString($cipher).ToLowerInvariant()
++  }
++  [IO.File]::WriteAllText($file,($lines -join "`n")+"`n",[Text.UTF8Encoding]::new($false))
++}
++Encrypt-Records $records (Join-Path $fixture "timeline-$day.journal")
++Encrypt-Records $health (Join-Path $fixture "health-$day.journal")
++Write-Host 'Synthetic DPAPI journal generated (3 intervals, 1 health sample); no personal files used.'
+-- 
+2.56.1
+
+
+From 395a32e755a0be31506c69672b164ea3ead1d75e Mon Sep 17 00:00:00 2001
+From: Observatory development <dev@local.invalid>
+Date: Tue, 29 Dec 2026 12:27:35 +0530
+Subject: [PATCH 7/7] Fix test macro imports and stateful accessibility IDs
+
+---
+ src-observatory/src/main.rs | 13 +++++++------
+ 1 file changed, 7 insertions(+), 6 deletions(-)
+
+diff --git a/src-observatory/src/main.rs b/src-observatory/src/main.rs
+index bed3fd89..ea80be15 100644
+--- a/src-observatory/src/main.rs
++++ b/src-observatory/src/main.rs
+@@ -68,7 +68,7 @@ mod ui {
+   fn connection(&self)->Connection{Connection::from_state(self.scope.is_some(),self.loading,self.error.is_some(),self.data.as_ref())}
+   fn btn(id:&'static str,label:&'static str,p:&Palette)->Button{let hover=p.hover;Button::new(id).h(px(32.)).px(px(12.)).rounded(px(4.)).border_1().border_color(p.line).bg(p.layer).text_color(p.ink).hover(move|s|s.bg(hover)).accessibility_label(label).child(label)}
+  }
+- fn metric(label:&str,value:String,p:&Palette)->Div{div().role(Role::Group).aria_label(format!("{label}: {value}")).flex_1().min_w(px(100.)).flex().flex_col().gap(px(6.)).p(px(14.)).border_r_1().border_color(p.line).text_color(p.muted).child(label.to_owned()).child(div().text_size(px(28.)).text_color(p.ink).child(value))}
++ fn metric(label:&str,value:String,p:&Palette)->Stateful<Div>{div().id(SharedString::from(format!("metric-{label}"))).role(Role::Group).aria_label(format!("{label}: {value}")).flex_1().min_w(px(100.)).flex().flex_col().gap(px(6.)).p(px(14.)).border_r_1().border_color(p.line).text_color(p.muted).child(label.to_owned()).child(div().text_size(px(28.)).text_color(p.ink).child(value))}
+  fn percent(n:Option<u16>)->String{n.map(|v|format!("{}.{:01}%",v/10,v%10)).unwrap_or("—".into())}
+  impl Render for Dashboard{
+   fn render(&mut self,window:&mut Window,cx:&mut Context<Self>)->impl IntoElement{
+@@ -81,7 +81,7 @@ mod ui {
+    let toolbar=div().flex().items_center().gap(px(8.)).p(px(16.)).child(Self::btn("previous","Previous",&p).disabled(self.loading||self.scope.is_none()).on_click(cx.listener(|s,_,_,cx|if !s.loading {if let Some(d)=s.date.previous_day(){s.date=d;s.reload(cx)}}))).child(div().flex_1().child(self.date.format(FMT).unwrap())).child(Self::btn("next","Next",&p).disabled(self.loading||self.scope.is_none()).on_click(cx.listener(|s,_,_,cx|if !s.loading {if let Some(d)=s.date.next_day(){s.date=d;s.reload(cx)}}))).child(Self::btn("refresh","Refresh",&p).disabled(self.loading||self.scope.is_none()).on_click(cx.listener(|s,_,_,cx|s.reload(cx)))).child(Self::btn("source","Choose folder",&p).disabled(self.loading).on_click(cx.listener(|s,_,_,cx|s.choose(cx))));
+    let mut body=div().id("content").flex_1().min_h(px(0.)).overflow_y_scroll().flex().flex_col().gap(px(12.)).p(px(16.));
+    let page=self.nav.selected;
+-   body=body.child(div().role(Role::Heading).aria_label(page.title()).text_size(px(26.)).child(page.title())).child(div().text_color(p.muted).child(page.description()));
++   body=body.child(div().id("page-title").role(Role::Heading).aria_label(page.title()).text_size(px(26.)).child(page.title())).child(div().text_color(p.muted).child(page.description()));
+    let connection=self.connection();
+    if connection==Connection::Loading{body=body.child(div().p(px(16.)).border_1().border_color(p.line).child("Reading local encrypted journal…"));}
+    else if connection==Connection::Error{body=body.child(div().flex().flex_col().gap(px(8.)).p(px(16.)).border_1().border_color(p.line).child(div().text_size(px(20.)).child("Journal unavailable")).child(self.error.clone().unwrap_or_default()).child(Self::btn("retry","Retry",&p).on_click(cx.listener(|s,_,_,cx|s.reload(cx)))));}
+@@ -98,18 +98,18 @@ mod ui {
+      body=body.child(div().text_size(px(18.)).child("Application activity"));
+      let limit=if self.nav.selected==Page::Overview{8}else{60};
+      for a in d.apps.iter().skip(if self.nav.selected==Page::Overview{0}else{self.nav.row_page*60}).take(limit){
+-      body=body.child(div().role(Role::Group).aria_label(format!("{}: {}",a.name,duration(a.ms))).flex().items_center().gap(px(12.)).p(px(10.)).border_b_1().border_color(p.line).child(div().flex_1().overflow_hidden().child(a.name.clone())).child(duration(a.ms)).child(div().w(px(90.)).h(px(4.)).bg(p.line).child(div().h_full().w(px(90.*a.ms as f32/d.active_ms.max(1) as f32)).bg(p.accent))));
++      body=body.child(div().id(SharedString::from(format!("app-row-{}",a.name))).role(Role::Group).aria_label(format!("{}: {}",a.name,duration(a.ms))).flex().items_center().gap(px(12.)).p(px(10.)).border_b_1().border_color(p.line).child(div().flex_1().overflow_hidden().child(a.name.clone())).child(duration(a.ms)).child(div().w(px(90.)).h(px(4.)).bg(p.line).child(div().h_full().w(px(90.*a.ms as f32/d.active_ms.max(1) as f32)).bg(p.accent))));
+      }if d.apps.is_empty(){body=body.child("No application activity in available records.");}
+     }else{
+      body=body.child(div().text_size(px(18.)).child("Recorded intervals · IST"));
+      for r in d.rows.iter().skip(self.nav.row_page*60).take(60){
+-      body=body.child(div().role(Role::Group).aria_label(format!("{} – {} {} {}",clock(r.start),clock(r.end),r.state,r.app)).flex().gap(px(12.)).p(px(10.)).border_b_1().border_color(p.line).child(div().w(px(112.)).text_color(p.muted).child(format!("{} – {}",clock(r.start),clock(r.end)))).child(div().w(px(90.)).child(r.state.clone())).child(div().flex_1().overflow_hidden().child(if r.domain.is_empty(){r.app.clone()}else{format!("{} · {}",r.app,r.domain)})));
++      body=body.child(div().id(SharedString::from(format!("interval-{}",r.start))).role(Role::Group).aria_label(format!("{} – {} {} {}",clock(r.start),clock(r.end),r.state,r.app)).flex().gap(px(12.)).p(px(10.)).border_b_1().border_color(p.line).child(div().w(px(112.)).text_color(p.muted).child(format!("{} – {}",clock(r.start),clock(r.end)))).child(div().w(px(90.)).child(r.state.clone())).child(div().flex_1().overflow_hidden().child(if r.domain.is_empty(){r.app.clone()}else{format!("{} · {}",r.app,r.domain)})));
+      }if d.rows.is_empty(){body=body.child("No recorded intervals.");}
+     }
+     let count=if self.nav.selected==Page::Applications{d.apps.len()}else if self.nav.selected==Page::Timeline{d.rows.len()}else{0};
+     if count>60{let page=self.nav.row_page;body=body.child(div().flex().items_center().gap(px(8.)).child(Self::btn("page-prev","Previous rows",&p).disabled(page==0).on_click(cx.listener(|s,_,_,cx|{s.nav.row_page=s.nav.row_page.saturating_sub(1);cx.notify()}))).child(format!("{}–{} of {}",page*60+1,((page+1)*60).min(count),count)).child(Self::btn("page-next","Next rows",&p).disabled((page+1)*60>=count).on_click(cx.listener(move|s,_,_,cx|{if (s.nav.row_page+1)*60<count{s.nav.row_page+=1;cx.notify()}}))));}
+    }else{
+-    let mut connect=div().role(Role::Group).aria_label(page.missing()).flex().flex_col().gap(px(12.)).max_w(px(570.)).p(px(20.)).bg(p.layer).border_1().border_color(p.line).rounded(px(6.))
++    let mut connect=div().id("connect-panel").role(Role::Group).aria_label(page.missing()).flex().flex_col().gap(px(12.)).max_w(px(570.)).p(px(20.)).bg(p.layer).border_1().border_color(p.line).rounded(px(6.))
+        .child(div().text_size(px(18.)).child(page.missing()))
+        .child("Connect the local journal to see recorded activity. Nothing is read until you select a folder.");
+     let mut actions=div().flex().flex_wrap().gap(px(8.));
+@@ -124,7 +124,8 @@ mod ui {
+  }
+  #[cfg(test)]
+  mod regression {
+-  use super::*;
++  use super::{Dashboard,Page,Connection,Date,FMT,PathBuf,read_day_with};
++  use gpui::{point,px,Modifiers};
+   fn draw_tree(cx:&mut gpui::VisualTestContext)->String{
+    cx.update(|window,cx|window.draw(cx).clear(cx));cx.update(|window,_|window.debug_a11y_tree_json()).expect("accessibility tree")
+   }
 -- 
 2.56.1
 

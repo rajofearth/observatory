@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $src = [IO.Path]::GetFullPath($SourceDirectory)
 $out = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path $out) { throw "Choose a new output path: $out" }
-$expected = '68ac734917862ae4e1a8e1d00002770ccf92b04d'
+$expected = 'aa24199b1ed6a7b910c22532f359583b24efd185'
 if ((& git -C $src rev-parse 'HEAD^{tree}').Trim() -ne $expected -or (& git -C $src status --porcelain)) { throw 'Run Prepare-Source.ps1 to obtain the exact source tree' }
 $target = if ($Architecture -eq 'arm64') {'aarch64-pc-windows-msvc'} else {'x86_64-pc-windows-msvc'}
 $hostArch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {'arm64'} else {'x64'}
@@ -53,6 +53,25 @@ try {
         & .\obs-model-test.exe
         if ($LASTEXITCODE) { throw 'Model test failed' }
       } else { Write-Host 'Cross-compiled model test not executed on different CPU architecture.' }
+      $headlessJournalVerified = $false
+      if ($Architecture -eq $hostArch) {
+        $qaRoot = Join-Path ([IO.Path]::GetTempPath()) ('observatory-synthetic-'+[Guid]::NewGuid().ToString('N'))
+        try {
+          & (Join-Path $src 'src-observatory\tests\Make-SyntheticJournal.ps1') -Root $qaRoot
+          $env:OBS_QA_SCOPE = Join-Path $qaRoot 'journal'
+          $env:OBS_QA_EMPTY_SCOPE = Join-Path $qaRoot 'empty'
+          $env:OBS_QA_BRIDGE = Join-Path $out 'Observatory-Dashboard-Bridge-arm64.exe'
+          Push-Location $src
+          try {
+            & rustup run 1.100.0 cargo test --locked -p observatory-gpui --target $target --jobs $Jobs -- --nocapture
+            if ($LASTEXITCODE) { throw 'Headless GPUI navigation/actual DPAPI journal QA failed' }
+            $headlessJournalVerified = $true
+          } finally { Pop-Location }
+        } finally {
+          Remove-Item Env:OBS_QA_SCOPE,Env:OBS_QA_EMPTY_SCOPE,Env:OBS_QA_BRIDGE -ErrorAction SilentlyContinue
+          if (Test-Path -LiteralPath $qaRoot) {Remove-Item -LiteralPath $qaRoot -Recurse -Force}
+        }
+      } else { Write-Host 'Headless journal integration test requires matching host architecture.' }
       Remove-Item -LiteralPath (Join-Path $out 'obs-model-test.exe')
       Get-ChildItem -LiteralPath $out -Filter '*.obj' -File | Remove-Item
       Copy-Item (Join-Path $PSScriptRoot 'LICENSE') $out
@@ -70,6 +89,6 @@ try {
          if ($pe -lt 0 -or $pe+6 -gt $bytes.Length -or [BitConverter]::ToUInt32($bytes,$pe) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes,$pe+4) -ne $machine) { throw "Wrong PE architecture: $($exe.Name)" }
          [ordered]@{name=$exe.Name; bytes=$exe.Length; sha256=(Get-FileHash -Algorithm SHA256 $exe.FullName).Hash.ToLowerInvariant(); architecture=$Architecture}
       }
-      [ordered]@{upstream='f0cda7251b279cfd0b834b9e2bd7defce933efb6';tree=$expected;files=@($manifest);corresponding_source=$sourceInfo;hardware_runtime_verified=$false} | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 'build-manifest.json'
+      [ordered]@{upstream='f0cda7251b279cfd0b834b9e2bd7defce933efb6';tree=$expected;files=@($manifest);corresponding_source=$sourceInfo;headless_journal_workflow_verified=$headlessJournalVerified;hardware_runtime_verified=$false} | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 'build-manifest.json'
     } finally { Pop-Location }
 } finally { Pop-Location }
