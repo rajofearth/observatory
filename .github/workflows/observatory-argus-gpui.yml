@@ -1,5 +1,11 @@
 name: Observatory native GPUI QA
 on:
+  push:
+    branches:
+      - integration/argus-gpui-preview
+    paths:
+      - 'windows/argus-gpui/**'
+      - '.github/workflows/observatory-argus-gpui.yml'
   workflow_dispatch:
     inputs:
       architecture:
@@ -26,11 +32,11 @@ jobs:
       - name: Build and verify native PE architecture
         shell: pwsh
         env:
-          OBS_ARCH: ${{ inputs.architecture }}
+          OBS_ARCH: ${{ inputs.architecture || 'x64' }}
         run: ./windows/argus-gpui/Build.ps1 -Architecture $env:OBS_ARCH -SourceDirectory (Join-Path $env:RUNNER_TEMP 'observatory-argus-source') -OutputDirectory (Join-Path $env:RUNNER_TEMP 'observatory-argus-output')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Observatory-native-GPUI-${{ inputs.architecture }}
+          name: Observatory-native-GPUI-${{ inputs.architecture || 'x64' }}
           path: ${{ runner.temp }}/observatory-argus-output/
           if-no-files-found: error
           retention-days: 14

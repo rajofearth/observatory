@@ -58,6 +58,10 @@ try {
       Copy-Item (Join-Path $PSScriptRoot 'LICENSE') $out
       Copy-Item (Join-Path $PSScriptRoot 'THIRD-PARTY-NOTICES.txt') $out
       Copy-Item (Join-Path $PSScriptRoot 'observatory-shell.patch') $out
+      $sourceArchive = Join-Path $out 'Observatory-Argus-corresponding-source.zip'
+      & git -C $src archive --format=zip --prefix=Observatory-Argus/ -o $sourceArchive HEAD
+      if ($LASTEXITCODE) { throw 'Corresponding source archive failed' }
+      $sourceInfo = [ordered]@{name=(Split-Path $sourceArchive -Leaf); bytes=(Get-Item $sourceArchive).Length; sha256=(Get-FileHash -Algorithm SHA256 $sourceArchive).Hash.ToLowerInvariant()}
       $machine = if ($Architecture -eq 'arm64') {0xAA64} else {0x8664}
       $manifest = foreach ($exe in Get-ChildItem -LiteralPath $out -Filter '*.exe' -File) {
          $bytes = [IO.File]::ReadAllBytes($exe.FullName)
@@ -66,6 +70,6 @@ try {
          if ($pe -lt 0 -or $pe+6 -gt $bytes.Length -or [BitConverter]::ToUInt32($bytes,$pe) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes,$pe+4) -ne $machine) { throw "Wrong PE architecture: $($exe.Name)" }
          [ordered]@{name=$exe.Name; bytes=$exe.Length; sha256=(Get-FileHash -Algorithm SHA256 $exe.FullName).Hash.ToLowerInvariant(); architecture=$Architecture}
       }
-      [ordered]@{upstream='f0cda7251b279cfd0b834b9e2bd7defce933efb6';tree=$expected;files=@($manifest);hardware_runtime_verified=$false} | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 'build-manifest.json'
+      [ordered]@{upstream='f0cda7251b279cfd0b834b9e2bd7defce933efb6';tree=$expected;files=@($manifest);corresponding_source=$sourceInfo;hardware_runtime_verified=$false} | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 'build-manifest.json'
     } finally { Pop-Location }
 } finally { Pop-Location }
