@@ -11,6 +11,11 @@ bool safeWindowsPath(const string&s,bool folder){if(s.size()<3||s.size()>1024||!
 WorkerRequest parseWorkerRequest(const string&raw){require(!raw.empty()&&raw.size()<=WORKER_REQUEST_MAX,"request_size");auto d=obs::Parser(raw,WORKER_REQUEST_MAX,12000).parse();require(d.type==J::Object&&d.has("v")&&d.has("op")&&d.at("v").integer()==1,"request_schema");auto op=d.at("op").str();auto id=[&](const char*k){return uuid(d.at(k).str());};
  if(op=="status"||op=="list_queue"||op=="enroll_cancel")require(exact(d,{"v","op"}),"request_schema");
  else if(op=="list"||op=="media_list")require(exact(d,{"v","op"})||(exact(d,{"v","op","after"})&&id("after")),"request_schema");
+ else if(op=="media_state")require(exact(d,{"v","op"})||(exact(d,{"v","op","offset"})&&d.at("offset").integer()>=0&&d.at("offset").integer()<=950),"request_schema");
+ else if(op=="media_retry"||op=="media_clear")require(exact(d,{"v","op"}),"request_schema");
+ else if(op=="media_accept")require(exact(d,{"v","op","id"})&&id("id"),"request_schema");
+ else if(op=="media_request"){require(exact(d,{"v","op","operation","args"})&&d.at("args").type==J::Object,"request_schema");auto k=d.at("operation").str();require(k=="list"||k=="thumbnail"||k=="range","request_schema");}
+ else if(op=="media_thumbnail")require(exact(d,{"v","op","item_id","revision"})&&id("item_id")&&hexn(d.at("revision").str(),64),"request_schema");
  else if(op=="enroll_start")require(exact(d,{"v","op","offer","owner_fingerprint","label"})&&d.at("offer").keys({"offer","offer_sig"})&&hexn(d.at("owner_fingerprint").str(),64)&&label(d.at("label").str()),"request_schema");
  else if(op=="enroll_complete")require(exact(d,{"v","op","registry","endpoint"})&&d.at("registry").keys({"registry","registry_sig"})&&d.at("endpoint").keys({"endpoint","endpoint_sig"}),"request_schema");
  else if(op=="update_registry")require(exact(d,{"v","op","registry"})&&d.at("registry").keys({"registry","registry_sig"}),"request_schema");
