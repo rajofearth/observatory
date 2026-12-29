@@ -20,3 +20,13 @@ for op in ('media_download_status','media_download_next','media_download_pause',
 for change in ({'destination':r'\\server\share'},{'destination':r'C:\Users\..\system'},{'destination':r'C:\Users\NUL'},{'destination':r'C:\Users\x:stream'},{'item_id':'../oops'},{'revision':'x'*64},{'source':r'C:\x'}):
     assert not run(dict(valid,**change))['ok']
 print('PASS download IPC: explicit folder and exact opaque ID/revision, six verbs, no arbitrary source/override/path traversal')
+nav={'v':1,'op':'media_request','operation':'list','args':{'cursor':None,'limit':50,'folder_id':None}}
+assert run(nav)['ok']
+assert run(dict(nav,args=dict(nav['args'],folder_id=id)))['ok']
+assert run(dict(nav,args=dict(nav['args'],cursor='0'*64+':1:'+'a'*64)))['ok']
+for args in (dict(nav['args'],folder_id='../outside'),dict(nav['args'],folder_id='C:/data'),dict(nav['args'],cursor='../../'),dict(nav['args'],limit=51),dict(nav['args'],path='secret'),dict(nav['args'],cursor='0'*64+':12345:'+'a'*64)):
+    assert not run(dict(nav,args=args))['ok']
+thumb={'v':1,'op':'media_request','operation':'thumbnail','args':{'item_id':id,'revision':'0'*64}}
+assert run(thumb)['ok']
+assert not run(dict(thumb,args=dict(thumb['args'],folder_id=id)))['ok']
+print('PASS folder request IPC: immutable opaque UUID/null, exact cursor/limit, no paths or unknown args')
