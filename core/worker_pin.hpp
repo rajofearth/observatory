@@ -1,2 +1,2 @@
 #pragma once
-namespace obsui { static constexpr char WORKER_SHA256[]="5379f14cb9a6a5846f9a6ccd0024f802174dc797ab7ca246b6f4657513249487"; }
+namespace obsui { static constexpr char WORKER_SHA256[]="f37cb2aaf11a42934669313cddb917ffd67ebf19fcfb5d9a8a8aeb94bb0795fd"; }
