@@ -1,4 +1,5 @@
 $ErrorActionPreference='Stop'
+$PSNativeCommandUseErrorActionPreference=$false
 Set-Location (Split-Path $PSScriptRoot)
 $root=Join-Path (Get-Location) 'fixture-state'
 $dir=Join-Path $root ([guid]::NewGuid().ToString('N'))
