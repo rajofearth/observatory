@@ -1,4 +1,6 @@
-# Observatory | native Windows product blueprint
+# Observatory | native Windows exploratory concept
+
+> **Not an approved UI direction.** These layouts were an initial exploration and are retained for reference only. Do not inherit their sidebar, tabs, palette, typography, card arrangement, navigation or interaction model merely because they exist. The owner requested an independent design process from the full functional brief. Follow [the design brief](../DESIGN_BRIEF.md) and [the canonical product vision](../PRODUCT_VISION.md).
 **Purpose:** one private place to reconstruct the day across personal devices, inspect evidence and make decisions. These eleven editable SVG boards use fictional data only. They describe the target UI; they are not a working application, measurement, private record or production build.
 
 **Authoritative requirements:** [PRODUCT_VISION.md](https://github.com/rajofearth/observatory/blob/661f0735/docs/PRODUCT_VISION.md) (repository canonical product vision). This visual blueprint is subordinate to that document.
