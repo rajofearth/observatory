@@ -12,6 +12,9 @@ bool safeWindowsPath(const string&s,bool folder){if(s.size()<3||s.size()>1024||!
 WorkerRequest parseWorkerRequest(const string&raw){require(!raw.empty()&&raw.size()<=WORKER_REQUEST_MAX,"request_size");auto d=obs::Parser(raw,WORKER_REQUEST_MAX,12000).parse();require(d.type==J::Object&&d.has("v")&&d.has("op")&&d.at("v").integer()==1,"request_schema");auto op=d.at("op").str();auto id=[&](const char*k){return uuid(d.at(k).str());};
  if(op=="status"||op=="list_queue"||op=="enroll_cancel")require(exact(d,{"v","op"}),"request_schema");
  else if(op=="list"||op=="media_list"||op=="stats_inbox")require(exact(d,{"v","op"})||(exact(d,{"v","op","after"})&&id("after")),"request_schema");
+ else if(op=="stats_send_day")require(exact(d,{"v","op","recipient","source","day","share_apps"})&&id("recipient")&&safeWindowsPath(d.at("source").str(),true)&&civilDate(d.at("day").str())&&(d.at("share_apps").type==J::Bool),"request_schema");
+ else if(op=="stats_send_list")require(exact(d,{"v","op"}),"request_schema");
+ else if(op=="stats_send_resume")require(exact(d,{"v","op","id"})&&id("id"),"request_schema");
  else if(op=="stats_import")require(exact(d,{"v","op","source"})&&safeWindowsPath(d.at("source").str(),false),"request_schema");
  else if(op=="stats_list"||op=="stats_read"){require(op=="stats_list"?exact(d,{"v","op","day"}):(exact(d,{"v","op","device_id","source_id","day"})&&id("device_id")&&id("source_id")),"request_schema");auto day=d.at("day").str();require(civilDate(day),"request_schema");}
  else if(op=="stats_receive")require(exact(d,{"v","op","id"})&&id("id"),"request_schema");
