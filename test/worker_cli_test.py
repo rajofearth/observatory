@@ -11,3 +11,12 @@ assert run({'v':1,'op':'enroll_cancel'})['ok']
 for doc in [{'v':1,'op':'status','endpoint':'http://127.0.0.1'},{"v":1,"op":"receive","id":"c94fba49-4a54-4558-8e8c-04bc2efa6a60","destination":"C:\\x\\..\\secret"},'{"v":1,"op":"status"}{"v":1,"op":"status"}','{"v":1,"op":"status","op":"send"}','x'*131073]:
     assert not run(doc)['ok']
 print('PASS process-level stdin EOF, bounded single JSON, pagination and pending-cancel schemas, hostile requests fail; no file/network actions in host fixture')
+id='c94fba49-4a54-4558-8e8c-04bc2efa6a60'
+valid={'v':1,'op':'media_download_begin','item_id':id,'revision':'0'*64,'destination':r'C:\Users\Owner\Downloads'}
+assert run(valid)['ok']
+for op in ('media_download_status','media_download_next','media_download_pause','media_download_finalize','media_download_discard'):
+    assert run({'v':1,'op':op})['ok']
+    assert not run({'v':1,'op':op,'destination':r'C:\Downloads'})['ok']
+for change in ({'destination':r'\\server\share'},{'destination':r'C:\Users\..\system'},{'destination':r'C:\Users\NUL'},{'destination':r'C:\Users\x:stream'},{'item_id':'../oops'},{'revision':'x'*64},{'source':r'C:\x'}):
+    assert not run(dict(valid,**change))['ok']
+print('PASS download IPC: explicit folder and exact opaque ID/revision, six verbs, no arbitrary source/override/path traversal')
