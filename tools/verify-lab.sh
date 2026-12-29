@@ -10,7 +10,7 @@ trap 'rm -rf "$temp"' EXIT
 java -jar "$ECJ_JAR" -warn:none -source 8 -target 8 -cp "$ANDROID_JAR" -d "$temp/android" $(find src -name '*.java')
 echo "API 30 source compilation passed."
 base=src/dev/observatory/probe
-sources=(BackupFormat BatteryAccessPolicy JournalCipher JournalPolicy RelayCrypto RelayRegistry RelayPairing RelayEndpoint RelayFileQueue RelayHttp RelayIncoming UnifiedStats BatchPolicy CaptureEpoch CaptureWindows HourBuckets IntervalMath OfflineMapData OutboxRecovery ReportProjection StepDelta SyncRetryPolicy UpdatePolicy)
+sources=(BackupFormat BatteryAccessPolicy JournalCipher JournalPolicy RelayCrypto RelayRegistry RelayPairing RelayEndpoint RelayFileQueue RelayHttp RelayIncoming MediaBrowseProtocol UnifiedStats BatchPolicy CaptureEpoch CaptureWindows HourBuckets IntervalMath OfflineMapData OutboxRecovery ReportProjection StepDelta SyncRetryPolicy UpdatePolicy)
 files=()
 for f in "${sources[@]}"; do files+=("$base/$f.java"); done
 java -jar "$ECJ_JAR" -warn:none -source 8 -target 8 -cp "$JSON_JAR" -d "$temp/host" "${files[@]}" tests/dev/observatory/probe/*Test.java
