@@ -1,6 +1,6 @@
 import json,re,pathlib
-source=pathlib.Path('../run-01/desktop/app/map-data.mjs')
-s=source.read_text(encoding='utf-8').split('=',1)[1].strip().rstrip(';')
+source=pathlib.Path('public-map/map-data.json')
+s=source.read_text(encoding='utf-8')
 obj=json.loads(s)
 out=['// Generated from existing public OSM extract; no user locations.','struct MapShape { int kind; const char* path; };','static const MapShape mapShapes[]={']
 for k,p in obj['paths']:
