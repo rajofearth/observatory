@@ -33,7 +33,7 @@ public final class MediaShareActivity extends Activity {
             Button publish=ui.button("Publish grant to desktop",true,()->work("Publishing encrypted grant…",()->{boolean delivered=new MediaBrowseController(this).publish();return delivered?"Grant receipt verified.":"Grant sent or queued. Desktop must acknowledge it.";}));publish.setEnabled(!busy);ui.add(c,publish,12);
             Button serve=ui.button("Respond to media requests",false,()->work("Checking signed media requests…",()->{int n=new MediaBrowseController(this).process();return n==0?"No approved new requests.":n+" response(s) encrypted; open Transfers for delivery status.";}));serve.setEnabled(!busy);ui.add(c,serve,8);
             ui.add(c,ui.text("Only this action reads requested media. No background gallery upload. File bytes are read only if you enabled file ranges.",13,ui.muted,false),8);
-            ui.add(body,ui.button("Revoke folder access",false,()->work("Revoking locally…",()->{MediaBrowseStore.revoke(this);return "Access revoked. Unsent media responses blocked; files previously received cannot be recalled.";})),16);
+            ui.add(body,ui.button("Revoke folder access",false,()->work("Revoking locally…",()->{return MediaBrowseController.revoke(this)+" Unsent media responses blocked; received files cannot be recalled.";})),16);
         }else if(stored){
             ui.add(body,ui.text("The old grant is expired, revoked by the owner, or no longer readable. No new data can be served.",14,ui.muted,false),4);
             ui.add(body,ui.button("Clear expired grant",true,()->work("Clearing grant…",()->{MediaBrowseStore.revoke(this);return "Previous grant cleared.";})),12);

@@ -20,6 +20,18 @@ final class MediaBrowseController {
         return RelayFileQueue.stageMedia(new File(app.getFilesDir(),"device-transfers"),new ByteArrayInputStream(RelayCrypto.bytes(RelayCrypto.canonical(signed))),MediaBrowseProtocol.name(doc),identity,desktop.peer,scope.grant.id,doc.getLong("expires_ms"));
     }
     boolean publish()throws Exception{RelayFileQueue.Transfer t=stage(scope.grant.document());return relay.retry(t,null);}
+    /** Local revocation is effective first. A signed notice carries only previously shared opaque IDs. */
+    static String revoke(Context c)throws Exception{
+        MediaBrowseStore.Scope previous=MediaBrowseStore.load(c);RelayCrypto.Identity local=RelayLocal.identity(c);RelayRegistry registry=RelayLocal.registry(c);
+        MediaBrowseStore.revoke(c);if(previous==null||local==null||registry==null)return "Access revoked locally.";
+        RelayRegistry.Device peer=registry.devices.get(previous.grant.to);if(peer==null||peer.revoked||!peer.receive)return "Access revoked locally.";
+        long now=System.currentTimeMillis();JSONObject notice=MediaBrowseProtocol.base("revoke",RelayCrypto.newId(),previous.grant.id,local.peer.id,peer.peer.id,now,now+MediaBrowseProtocol.REQUEST_MS);
+        JSONObject signed=MediaBrowseProtocol.sign(notice,local);RelayFileQueue.Transfer queued;
+        try{queued=RelayFileQueue.stage(new File(c.getFilesDir(),"device-transfers"),new ByteArrayInputStream(RelayCrypto.bytes(RelayCrypto.canonical(signed))),MediaBrowseProtocol.name(notice),MediaBrowseProtocol.MIME,"file",local,peer.peer,null);}
+        catch(Exception e){return "Access revoked locally. Desktop grant expires; notification could not be queued.";}
+        try{boolean received=RelayMobileSession.connected(c).retry(queued,null);return received?"Access revoked. Desktop confirmed the notice.":"Access revoked locally; signed desktop notification submitted.";}
+        catch(Exception e){return "Access revoked locally. Signed desktop notification queued.";}
+    }
     private File controls()throws IOException{File dir=new File(new File(app.getFilesDir(),"media-control-inbox"),scope.grant.id);if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Media inbox unavailable");return dir;}
     private File controlFile(String id)throws Exception{if(!RelayCrypto.uuid(id))throw new SecurityException("Invalid ID");return new File(controls(),id+".sealed");}
     private final class ControlDestination implements RelayIncoming.Destination {
