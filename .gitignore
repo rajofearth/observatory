@@ -5,3 +5,6 @@
 *.pdb
 evidence/
 fixture-state/
+
+build/
+*.bundle
