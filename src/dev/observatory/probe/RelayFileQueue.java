@@ -20,6 +20,7 @@ final class RelayFileQueue {
         boolean payloadRemoved(){return new File(dir,"payload-removed").isFile();}
         boolean committed(){return new File(dir,"committed").isFile();}
         byte[] chunk(int i)throws IOException{return read(new File(dir,i+".bin"),RelayCrypto.CHUNK+16);}
+        JSONObject mediaPurpose()throws Exception{File f=new File(dir,"media-purpose.json");if(!f.exists())return null;JSONObject j=new JSONObject(new String(read(f,4096),java.nio.charset.StandardCharsets.UTF_8));RelayPairing.exact(j,"scope","expires_ms");if(!RelayCrypto.uuid(j.getString("scope"))||j.getLong("expires_ms")<=0)throw new SecurityException("Invalid media marker");return j;}
     }
     static String name(String value){
         if(value==null||value.trim().isEmpty())return "Shared file";
@@ -39,6 +40,13 @@ final class RelayFileQueue {
     private static void remove(File dir){File[] a=dir.listFiles();if(a!=null)for(File f:a)if(f.isFile())f.delete();dir.delete();}
     private static long spool(File root){long n=0;File[] dirs=root.listFiles();if(dirs!=null)for(File dir:dirs){File[] files=dir.listFiles();if(files!=null)for(File f:files)n+=f.length();}return n;}
     static synchronized Transfer stage(File root,InputStream source,String name,String mime,String kind,RelayCrypto.Identity from,RelayCrypto.Peer to,Progress progress)throws Exception{
+        return stageWithPurpose(root,source,name,mime,kind,from,to,progress,null);
+    }
+    static synchronized Transfer stageMedia(File root,InputStream source,String name,RelayCrypto.Identity from,RelayCrypto.Peer to,String scope,long expires)throws Exception{
+        if(!RelayCrypto.uuid(scope)||expires<=System.currentTimeMillis())throw new SecurityException("Media scope expired");
+        return stageWithPurpose(root,source,name,MediaBrowseProtocol.MIME,"file",from,to,null,new JSONObject().put("scope",scope).put("expires_ms",expires));
+    }
+    private static Transfer stageWithPurpose(File root,InputStream source,String name,String mime,String kind,RelayCrypto.Identity from,RelayCrypto.Peer to,Progress progress,JSONObject purpose)throws Exception{
         if(!root.isDirectory()&&!root.mkdirs())throw new IOException("Could not open encrypted queue");
         if(spool(root)>MAX_SPOOL-RelayCrypto.MAX_FILE-1024*1024)throw new IOException("Local transfer queue is full.");
         String id=RelayCrypto.newId();File partial=new File(root,id+".partial"),finalDir=new File(root,id);if(!partial.mkdir())throw new IOException("Could not stage transfer");
@@ -58,6 +66,7 @@ final class RelayFileQueue {
             JSONObject manifest=RelayCrypto.manifest(id,from.peer,to,kind,System.currentTimeMillis(),ephemeral.getPublic(),prefix,encryptedMeta,chunks);
             String signature=RelayCrypto.sign(from.signing.getPrivate(),"OBS1-MANIFEST",manifest);
             write(new File(partial,"manifest.json"),RelayCrypto.bytes(RelayCrypto.canonical(manifest)));write(new File(partial,"manifest.sig"),RelayCrypto.bytes(signature));
+            if(purpose!=null)write(new File(partial,"media-purpose.json"),RelayCrypto.bytes(RelayCrypto.canonical(purpose)));
             Files.move(partial.toPath(),finalDir.toPath(),StandardCopyOption.ATOMIC_MOVE);done=true;
             return new Transfer(finalDir,manifest,signature);
         }finally{Arrays.fill(key,(byte)0);if(!done)remove(partial);}

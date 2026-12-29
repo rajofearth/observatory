@@ -1,0 +1,74 @@
+package dev.observatory.probe;
+
+import android.content.Context;
+import org.json.*;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+
+/** Explicit worker actions only. Signed, encrypted control messages are not ordinary inbox files. */
+final class MediaBrowseController {
+    static final int MAX_PER_RUN=5;
+    private final Context app;private final MediaBrowseStore.Scope scope;private final RelayCrypto.Identity identity;private final RelayRegistry.Device desktop;private final RelayMobileSession relay;
+    MediaBrowseController(Context c)throws Exception{
+        app=c.getApplicationContext();scope=MediaBrowseStore.load(app);identity=RelayLocal.identity(app);RelayRegistry r=RelayLocal.registry(app);
+        if(scope==null||identity==null||r==null)throw new SecurityException("No active media grant");
+        desktop=r.devices.get(scope.grant.to);if(desktop==null||desktop.revoked)throw new SecurityException("Desktop unavailable");relay=RelayMobileSession.connected(app);
+    }
+    private RelayFileQueue.Transfer stage(JSONObject doc)throws Exception{
+        MediaBrowseStore.current(app,scope);JSONObject signed=MediaBrowseProtocol.sign(doc,identity);
+        return RelayFileQueue.stageMedia(new File(app.getFilesDir(),"device-transfers"),new ByteArrayInputStream(RelayCrypto.bytes(RelayCrypto.canonical(signed))),MediaBrowseProtocol.name(doc),identity,desktop.peer,scope.grant.id,doc.getLong("expires_ms"));
+    }
+    boolean publish()throws Exception{RelayFileQueue.Transfer t=stage(scope.grant.document());return relay.retry(t,null);}
+    private File controls()throws IOException{File dir=new File(app.getFilesDir(),"media-control-inbox");if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Media inbox unavailable");return dir;}
+    private File controlFile(String id)throws Exception{if(!RelayCrypto.uuid(id))throw new SecurityException("Invalid ID");return new File(controls(),id+".sealed");}
+    private final class ControlDestination implements RelayIncoming.Destination {
+        final RelayIncoming.Item item;final File target;ByteArrayOutputStream bytes;boolean durable=false;
+        ControlDestination(RelayIncoming.Item i)throws Exception{item=i;target=controlFile(i.id());}
+        public OutputStream openNew(RelayIncoming.Meta m,String id)throws Exception{
+            if(!MediaBrowseProtocol.MIME.equals(m.mime)||m.length<=0||m.length>MediaBrowseProtocol.MAX_REQUEST||target.exists())throw new IOException("Invalid or already stored control");
+            bytes=new ByteArrayOutputStream((int)m.length);return new FilterOutputStream(bytes){@Override public void write(byte[] b,int off,int len)throws IOException{if(bytes.size()+len>MediaBrowseProtocol.MAX_REQUEST)throw new IOException("Control limit");out.write(b,off,len);}};
+        }
+        public void finish(RelayIncoming.Meta m)throws Exception{
+            byte[] data=bytes.toByteArray();RelayIncoming.verifyReadback(new ByteArrayInputStream(data),m);
+            JSONObject signed=new JSONObject(new String(data,java.nio.charset.StandardCharsets.UTF_8));JSONObject doc=MediaBrowseProtocol.verify(signed,desktop.peer,identity,System.currentTimeMillis());
+            if(!"request".equals(doc.getString("type"))||!MediaBrowseProtocol.name(doc).equals(m.name)||!scope.grant.permits(doc.getString("from"),doc.getString("scope"),doc.getString("op"),System.currentTimeMillis()))throw new SecurityException("Not approved request");
+            MediaBrowseStore.current(app,scope);File tmp=File.createTempFile("media-control-",".partial",controls());
+            try{try(FileOutputStream out=new FileOutputStream(tmp)){out.write(RelayCrypto.bytes(Store.get(app).seal(RelayCrypto.canonical(signed))));out.getFD().sync();}Files.move(tmp.toPath(),target.toPath(),StandardCopyOption.ATOMIC_MOVE);durable=true;}finally{tmp.delete();}
+        }
+        public void abort(){/* No existing file is touched. A partial temp is always removed above. */}
+    }
+    private JSONObject readControl(File f)throws Exception{
+        byte[] raw=RelayHttp.bounded(new FileInputStream(f),32768);
+        JSONObject signed=new JSONObject(Store.get(app).open(new String(raw,java.nio.charset.StandardCharsets.UTF_8)));JSONObject d=MediaBrowseProtocol.verify(signed,desktop.peer,identity,System.currentTimeMillis());
+        if(!"request".equals(d.getString("type"))||!scope.grant.permits(d.getString("from"),d.getString("scope"),d.getString("op"),System.currentTimeMillis()))throw new SecurityException("Scope denied");return d;
+    }
+    private JSONObject result(JSONObject request)throws Exception{
+        MediaBrowseStore.current(app,scope);String op=request.getString("op"),status="ok";JSONObject a=request.getJSONObject("args"),data=new JSONObject();
+        try{MediaBrowseStore.Snapshot snapshot=MediaBrowseStore.snapshot(app,scope,"list".equals(op)&&a.isNull("cursor"));
+            if("list".equals(op))data=snapshot.catalog.page(a.isNull("cursor")?null:a.getString("cursor"),a.getInt("limit"));
+            else if("thumbnail".equals(op))data=MediaBrowseStore.thumbnail(app,scope,snapshot,a.getString("item_id"),a.getString("revision"));
+            else data=MediaBrowseStore.range(app,scope,snapshot,a.getString("item_id"),a.getString("revision"),a.getLong("offset"),a.getInt("length"));
+        }catch(FileNotFoundException e){status="not_found";}catch(SecurityException e){status="stale";}catch(IOException e){status="unsupported";}
+        return MediaBrowseProtocol.response(request,scope.grant,status,data,System.currentTimeMillis());
+    }
+    /** Processes bounded batch only after owner presses "Respond to requests". Never automatically scans/serves. */
+    int process()throws Exception{
+        MediaBrowseStore.current(app,scope);int accepted=0,processed=0;
+        File[] existing=controls().listFiles((d,n)->n.endsWith(".sealed"));int count=existing==null?0:existing.length;if(count>1000)throw new IOException("Media inbox limit");
+        for(RelayIncoming.Item item:relay.inbox()){
+            if(accepted>=MAX_PER_RUN||!desktop.peer.id.equals(item.sender.peer.id)||!"file".equals(item.manifest.getString("kind")))continue;
+            RelayIncoming.Meta meta=relay.metadata(item);if(!MediaBrowseProtocol.MIME.equals(meta.mime)||meta.length>MediaBrowseProtocol.MAX_REQUEST)continue;
+            File local=controlFile(item.id());
+            try{relay.receiveMediaControl(item,scope,new ControlDestination(item));}catch(Exception e){if(!local.isFile())continue;}
+            if(local.isFile())accepted++;
+        }
+        File[] pending=controls().listFiles((d,n)->n.endsWith(".sealed"));if(pending==null)return 0;Arrays.sort(pending,Comparator.comparingLong(File::lastModified));
+        for(File file:pending){if(processed>=MAX_PER_RUN)break;JSONObject request;try{request=readControl(file);}catch(Exception bad){continue;}
+            if(!MediaBrowseStore.claim(app,scope,request))continue;
+            // Claim precedes any provider reads. A crash after claim never triggers a duplicate read.
+            JSONObject reply=result(request);RelayFileQueue.Transfer t=stage(reply);processed++;
+            try{relay.retry(t,null);}catch(Exception ignored){/* Encrypted response remains queued, grant checked on retry. */}
+        }return processed;
+    }
+}

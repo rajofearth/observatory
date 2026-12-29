@@ -59,7 +59,9 @@ final class RelayHttp implements RelayFileQueue.Transport {
     }
     public void commit(String id)throws Exception{JSONObject r=call(id("commit",id));if(!id.equals(r.getString("id"))||"reserved".equals(r.getString("state")))throw new SecurityException("Commit mismatch");}
     /** Reserve repeats safely after interrupted requests, then reuses backend present indices. */
-    synchronized boolean sendOrPoll(RelayFileQueue.Transfer t,RelayFileQueue.Progress progress)throws Exception{
+    synchronized boolean sendOrPoll(RelayFileQueue.Transfer t,RelayFileQueue.Progress progress)throws Exception{return sendOrPoll(t,progress,()->{});}
+    synchronized boolean sendOrPoll(RelayFileQueue.Transfer t,RelayFileQueue.Progress progress,Gate allowance)throws Exception{
+        allowance.verify();
         RelayRegistry.Device to=destination(t.manifest);String id=t.id(),hash=hash(t.manifest);
         if(t.accepted()){
             JSONObject stored=new JSONObject(new String(bounded(new FileInputStream(new File(t.dir,"receipt.json")),16384),java.nio.charset.StandardCharsets.UTF_8));
@@ -69,8 +71,8 @@ final class RelayHttp implements RelayFileQueue.Transport {
         if("reserved".equals(state)){
             Set<Integer> uploaded=presentIndices(r,t.chunks());long bytes=0;JSONArray a=t.manifest.getJSONArray("chunks");
             for(int i=0;i<t.chunks();i++){byte[] b=t.chunk(i);JSONObject d=a.getJSONObject(i);if(d.getInt("index")!=i||d.getInt("size")!=b.length||!RelayCrypto.hash(b).equals(d.getString("sha256")))throw new SecurityException("Local ciphertext damaged");
-                if(!uploaded.contains(i))chunk(id,i,b);bytes+=b.length;if(progress!=null)progress.bytes(bytes);}
-            r=call(id("commit",id));check(r,id,hash);state=r.getString("state");
+                if(!uploaded.contains(i)){allowance.verify();chunk(id,i,b);}bytes+=b.length;if(progress!=null)progress.bytes(bytes);}
+            allowance.verify();r=call(id("commit",id));check(r,id,hash);state=r.getString("state");
         }
         if("committed".equals(state)){RelayFileQueue.markCommitted(t);return false;}
         if(Arrays.asList("acked","cleaning","released").contains(state)){RelayFileQueue.acceptReceipt(t,to.peer,r.getJSONObject("receipt"),r.getString("receipt_sig"));return true;}
