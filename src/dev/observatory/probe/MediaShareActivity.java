@@ -35,10 +35,10 @@ public final class MediaShareActivity extends Activity {
             Button serve=ui.button("Respond to media requests",false,()->work("Checking signed media requests…",()->{int n=new MediaBrowseController(this).process();return n==0?"No approved new requests.":n+" response(s) encrypted; open Transfers for delivery status.";}));serve.setEnabled(!busy);ui.add(c,serve,8);
             ui.add(c,ui.text("Manual response or visible sharing session. Only signed requests from the approved desktop can read the folder. File bytes require download permission.",13,ui.muted,false),8);
             Button auto=ui.button(MediaBrowseService.running?"Stop sharing session":"Start 1-hour sharing session",false,()->{
-                if(MediaBrowseService.running){stopService(new Intent(this,MediaBrowseService.class));show("Sharing session stopped.");body.postDelayed(this::reload,300);}
+                if(MediaBrowseService.running){MediaBrowseService.stopNow(this);show("Sharing session stopped.");body.postDelayed(this::reload,300);}
                 else{try{startForegroundService(new Intent(this,MediaBrowseService.class).setAction("START"));show("Starting visible session. Stop from the notification at any time.");body.postDelayed(this::reload,300);}catch(RuntimeException e){show("Could not start the session.");}}
             });auto.setEnabled(!busy);ui.add(c,auto,8);
-            ui.add(body,ui.button("Revoke folder access",false,()->work("Revoking locally…",()->{stopService(new Intent(this,MediaBrowseService.class));return MediaBrowseController.revoke(this)+" Unsent media responses blocked; received files cannot be recalled.";})),16);
+            ui.add(body,ui.button("Revoke folder access",false,()->work("Revoking locally…",()->{MediaBrowseService.stopNow(this);return MediaBrowseController.revoke(this)+" Unsent media responses blocked; received files cannot be recalled.";})),16);
         }else if(stored){
             ui.add(body,ui.text("The old grant is expired, revoked by the owner, or no longer readable. No new data can be served.",14,ui.muted,false),4);
             ui.add(body,ui.button("Clear expired grant",true,()->work("Clearing grant…",()->{MediaBrowseStore.revoke(this);return "Previous grant cleared.";})),12);

@@ -33,8 +33,8 @@ final class RelayMobileSession implements RelayTransferActivity.Connection {
         checkCurrent();if(MediaBrowseProtocol.MIME.equals(metadata(i).mime))throw new SecurityException("Media controls use dedicated inbox");RelaySafDestination dest=approvedTree==null?null:new RelaySafDestination(app,approvedTree);
         RelayIncoming.receive(i,identity,registry,receipts,dest,(item,index)->{checkCurrent();return http.read(item,index);},http::acknowledge,progress);
     }
-    void receiveMediaControl(RelayIncoming.Item i,MediaBrowseStore.Scope scope,RelayIncoming.Destination dest)throws Exception{returnReceive(i,scope,dest,()->{});}
-    void returnReceive(RelayIncoming.Item i,MediaBrowseStore.Scope scope,RelayIncoming.Destination dest,RelayHttp.Gate active)throws Exception{
+    void receiveMediaControl(RelayIncoming.Item i,MediaBrowseStore.Scope scope,RelayIncoming.Destination dest)throws Exception{receiveMediaControl(i,scope,dest,()->{});}
+    void receiveMediaControl(RelayIncoming.Item i,MediaBrowseStore.Scope scope,RelayIncoming.Destination dest,RelayHttp.Gate active)throws Exception{
         active.verify();
         checkCurrent();MediaBrowseStore.current(app,scope);if(!scope.grant.to.equals(i.sender.peer.id)||!MediaBrowseProtocol.MIME.equals(metadata(i).mime))throw new SecurityException("Not granted media control");
         RelayIncoming.receive(i,identity,registry,receipts,dest,(item,index)->{active.verify();checkCurrent();MediaBrowseStore.current(app,scope);return http.read(item,index);},(item,signed)->{active.verify();MediaBrowseStore.current(app,scope);http.acknowledge(item,signed);},null);

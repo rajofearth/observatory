@@ -34,6 +34,7 @@ final class MediaBrowseStore {
     private static final Map<String,Node> discovered=new HashMap<>();
     private static final LinkedHashMap<String,Snapshot> caches=new LinkedHashMap<>(8,.75f,true);
     private static String activeScope;
+    private static volatile boolean revoking;
     private static void reset(){discovered.clear();caches.clear();activeScope=null;}
     private static void activate(Scope s){if(!s.grant.id.equals(activeScope)){reset();activeScope=s.grant.id;}}
     private static Uri root(Scope s){return DocumentsContract.buildDocumentUriUsingTree(s.tree,DocumentsContract.getTreeDocumentId(s.tree));}
@@ -59,16 +60,17 @@ final class MediaBrowseStore {
         byte[] secret=RelayCrypto.unb64(j.getString("secret"));Uri tree=Uri.parse(j.getString("tree"));if(secret.length!=32||!allowedTree(tree))throw new SecurityException("Invalid local scope");return new Scope(g,tree,secret);
     }
     static Scope load(Context c)throws Exception{
-        String sealed=pref(c).getString("scope",null);if(sealed==null)return null;
+        if(revoking)return null;String sealed=pref(c).getString("scope",null);if(sealed==null)return null;
         Scope s=decode(new JSONObject(Store.get(c).open(sealed)));if(s.grant.expires<=System.currentTimeMillis()||!readGranted(c,s.tree))return null;
         RelayRegistry r=RelayLocal.registry(c);RelayCrypto.Identity i=RelayLocal.identity(c);
         if(r==null||i==null||!s.grant.from.equals(i.peer.id))return null;RelayRegistry.Device self=r.own(i),d=r.devices.get(s.grant.to);
         if(!self.send||!self.receive||d==null||d.revoked||!d.send||!d.receive||!"desktop".equals(d.kind))return null;
-        return s;
+        return revoking?null:s;
     }
     /** User confirmation must precede invocation; only read grant is retained. One scope at a time. */
     static synchronized Scope create(Context c,Intent approved,String desktop,boolean thumbnail,boolean range)throws Exception{return create(c,approved,desktop,thumbnail,range,false);}
     static synchronized Scope create(Context c,Intent approved,String desktop,boolean thumbnail,boolean range,boolean navigate)throws Exception{
+        if(revoking)throw new SecurityException("Revocation in progress");
         if(approved==null||(approved.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0||!allowedTree(approved.getData()))throw new SecurityException("Choose a local read-only folder");
         if(pref(c).contains("scope"))throw new SecurityException("Revoke the previous scope first");
         RelayRegistry r=RelayLocal.registry(c);RelayCrypto.Identity i=RelayLocal.identity(c);if(r==null||i==null)throw new SecurityException("Pair owner device first");
@@ -82,10 +84,14 @@ final class MediaBrowseStore {
         catch(Exception e){try{c.getContentResolver().releasePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}throw e;}
     }
     static boolean hasStored(Context c){return pref(c).contains("scope");}
-    static synchronized void revoke(Context c)throws Exception{
+    static void revoke(Context c)throws Exception{
+        revoking=true; // Fail closed before waiting for a provider query already in progress.
+        synchronized(MediaBrowseStore.class){
         String saved=pref(c).getString("scope",null);Uri tree=null;if(saved!=null)try{tree=decode(new JSONObject(Store.get(c).open(saved))).tree;}catch(Exception ignored){}
         if(!pref(c).edit().remove("scope").remove("requests").commit())throw new IOException("Could not revoke");reset();
         if(tree!=null)try{c.getContentResolver().releasePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
+        revoking=false;
+        }
     }
     static Scope current(Context c,Scope expected)throws Exception{
         Scope s=load(c);if(s==null||!s.grant.id.equals(expected.grant.id)||!s.grant.to.equals(expected.grant.to))throw new SecurityException("Media grant expired or revoked");return s;

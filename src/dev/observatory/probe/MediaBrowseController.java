@@ -84,7 +84,7 @@ final class MediaBrowseController {
             if(count+accepted>=1000||accepted>=MAX_PER_RUN||!desktop.peer.id.equals(item.sender.peer.id)||!"file".equals(item.manifest.getString("kind")))continue;
             RelayIncoming.Meta meta=relay.metadata(item);if(!MediaBrowseProtocol.MIME.equals(meta.mime)||meta.length>MediaBrowseProtocol.MAX_REQUEST)continue;
             File local=controlFile(item.id());
-            try{relay.returnReceive(item,scope,new ControlDestination(item),this::active);}catch(Exception e){if(!local.isFile())continue;}
+            try{relay.receiveMediaControl(item,scope,new ControlDestination(item),this::active);}catch(Exception e){if(!local.isFile())continue;}
             if(local.isFile())accepted++;
         }
         File[] pending=controls().listFiles((d,n)->n.endsWith(".sealed"));if(pending==null)return 0;Arrays.sort(pending,Comparator.comparingLong(File::lastModified).reversed());
