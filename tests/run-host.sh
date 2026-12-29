@@ -24,6 +24,10 @@ CXX="${CXX:-g++}"
 "$CXX" -std=c++17 -O2 tests/stats_ui_model_test.cpp -o "$T/stats-ui" -ldl
 "$T/stats-ui"
 "$T/folder-ui"
+"$CXX" -std=c++17 -O2 tests/pc_share_ui_test.cpp -o "$T/pc-share-ui"
+"$T/pc-share-ui"
+"$CXX" -std=c++17 -O2 tests/pc_share_response_test.cpp -o "$T/pc-share-response"
+"$T/pc-share-response"
 if [ -n "${OBS_NATIVE_RELAY_ROOT:-}" ]; then
  R="$OBS_NATIVE_RELAY_ROOT"
  "$CXX" -std=c++17 -O2 -DOBSRELAY_TEST_FIXTURE -I"$R/include" tests/media_java_cross.cpp "$R/src/encoding.cpp" "$R/src/crypto_openssl_test.cpp" -lcrypto -o "$T/media-cross"
