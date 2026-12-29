@@ -43,7 +43,7 @@ public class MediaBrowserNativeTest {
         @Override public Cursor queryDocument(String id,String[] projection)throws FileNotFoundException{
             MatrixCursor c=new MatrixCursor(COL);if(ROOT.equals(id))c.addRow(new Object[]{ROOT,"SyntheticQA",DocumentsContract.Document.MIME_TYPE_DIR,null,null});
             else if(id.equals(ROOT+"/subfolder")||id.equals(ROOT+"/subfolder/deep"))c.addRow(new Object[]{id,id.substring(id.lastIndexOf('/')+1),DocumentsContract.Document.MIME_TYPE_DIR,null,null});
-            else if(id.startsWith(ROOT+"/"))c.addRow(new Object[]{id,id.substring(ROOT.length()+1),"image/jpeg",payload.length(),modified});
+            else if(id.startsWith(ROOT+"/"))c.addRow(new Object[]{id,id.substring(id.lastIndexOf('/')+1),"image/jpeg",payload.length(),modified});
             else throw new FileNotFoundException("Out of scope");return c;
         }
         @Override public Cursor queryChildDocuments(String parent,String[] projection,String sortOrder)throws FileNotFoundException{
