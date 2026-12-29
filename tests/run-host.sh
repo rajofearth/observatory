@@ -12,3 +12,17 @@ CXX="${CXX:-g++}"
 "$T/stats"
 "$CXX" -std=c++17 -O2 -Wall -Wextra tests/wire_result_test.cpp -o "$T/wire-result"
 "$T/wire-result"
+"$CXX" -std=c++17 -O2 tests/relay_ui_model_test.cpp -o "$T/relay-ui"
+"$T/relay-ui"
+"$CXX" -std=c++17 -O2 tests/media_scope_test.cpp -o "$T/media"
+"$T/media"
+if [ -n "${OBS_NATIVE_RELAY_ROOT:-}" ]; then
+ R="$OBS_NATIVE_RELAY_ROOT"
+ "$CXX" -std=c++17 -O2 -DOBSRELAY_TEST_FIXTURE -I"$R/include" tests/media_java_cross.cpp "$R/src/encoding.cpp" "$R/src/crypto_openssl_test.cpp" -lcrypto -o "$T/media-cross"
+ "$T/media-cross"
+ "$CXX" -std=c++17 -O2 tests/ui_request_vectors.cpp -o "$T/request-vectors"
+ "$CXX" -std=c++17 -O2 -DOBSRELAY_TEST_FIXTURE -I"$R/include" tests/worker_accept_requests.cpp "$R/src/worker_protocol.cpp" "$R/src/wire.cpp" "$R/src/encoding.cpp" "$R/src/crypto_openssl_test.cpp" -lcrypto -o "$T/worker-accept"
+ "$T/request-vectors" | "$T/worker-accept"
+else
+ echo 'Cross-module checks skipped: set OBS_NATIVE_RELAY_ROOT to exact dependency source checkout.'
+fi
