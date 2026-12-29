@@ -9,10 +9,12 @@ using std::string;
 enum class Purpose{signing,encryption};
 struct Key{virtual ~Key()=default;};
 using KeyPtr=std::shared_ptr<Key>;
+struct Hasher{virtual ~Hasher()=default; virtual void update(const Bytes&)=0; virtual Bytes finish()=0;};
 struct Crypto{
  virtual ~Crypto()=default;
  virtual Bytes random(size_t n)=0;
  virtual Bytes sha256(const Bytes& b)=0;
+ virtual std::unique_ptr<Hasher> shaStream()=0;
  virtual Bytes hmac256(const Bytes& key,const Bytes& b)=0;
  virtual Bytes hkdf256(const Bytes& ikm,const Bytes& salt,const Bytes& info)=0;
  // Empty local name means ephemeral key. Nonempty name creates a nonexportable current-user persistent key.

@@ -21,7 +21,9 @@ OKey& key(const KeyPtr& k){auto p=dynamic_cast<OKey*>(k.get());ck(p!=nullptr);re
 P<EVP_PKEY,EVP_PKEY_free> pub(const Bytes& b){spkiPoint(b);const unsigned char*p=b.data();auto r=P<EVP_PKEY,EVP_PKEY_free>(d2i_PUBKEY(nullptr,&p,b.size()),EVP_PKEY_free);ck(r&&p==b.data()+b.size()&&EVP_PKEY_base_id(r.get())==EVP_PKEY_EC&&EVP_PKEY_bits(r.get())==256);return r;}
 Bytes publicBytes(EVP_PKEY*p){int n=i2d_PUBKEY(p,nullptr);ck(n==91);Bytes b(n);auto q=b.data();ck(i2d_PUBKEY(p,&q)==n);spkiPoint(b);return b;}
 }
+struct OHash final:Hasher{P<EVP_MD_CTX,EVP_MD_CTX_free> c{EVP_MD_CTX_new(),EVP_MD_CTX_free};bool finished=false;OHash(){ck(c&&EVP_DigestInit_ex(c.get(),EVP_sha256(),nullptr)==1);}void update(const Bytes& b)override{ck(!finished&&EVP_DigestUpdate(c.get(),b.data(),b.size())==1);}Bytes finish()override{ck(!finished);finished=true;Bytes out(32);unsigned n;ck(EVP_DigestFinal_ex(c.get(),out.data(),&n)==1&&n==32);return out;}};
 struct OpenSSL final:Crypto{
+ std::unique_ptr<Hasher> shaStream()override{return std::make_unique<OHash>();}
  Bytes random(size_t n)override{ck(n<=1024*1024);Bytes b(n);ck(RAND_bytes(b.data(),(int)n)==1);return b;}
  Bytes sha256(const Bytes&b)override{Bytes out(32);unsigned n=0;ck(EVP_Digest(b.data(),b.size(),out.data(),&n,EVP_sha256(),nullptr)==1&&n==32);return out;}
  Bytes hmac256(const Bytes&k,const Bytes&b)override{Bytes out(32);unsigned n;ck(HMAC(EVP_sha256(),k.data(),(int)k.size(),b.data(),b.size(),out.data(),&n)&&n==32);return out;}

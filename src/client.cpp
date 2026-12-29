@@ -1,0 +1,37 @@
+#include "client.hpp"
+#include <set>
+#include <stdexcept>
+namespace obsrelay {
+namespace {
+using obs::J;
+struct Secret{Crypto& c; Bytes b;~Secret(){c.wipe(b);}};
+void notify(const Progress&f,const RelaySnapshot&s){if(f)f(s);}
+string str(const J&v,const char*k){return v.at(k).str();}
+RelaySnapshot snapshot(State x,uint64_t count=0,string sha="",bool ack=false,string error=""){return {x,count,std::move(sha),ack,std::move(error)};}
+std::set<size_t> present(const J&b,const Manifest&m){const J& a=b.at("present");require(a.type==J::Array&&a.a.size()<=m.chunks.size());std::set<size_t> v;for(const auto&i:a.a){auto n=i.integer();require(n>=0&&(size_t)n<m.chunks.size()&&v.insert((size_t)n).second,"invalid_present");}return v;}
+void commonStatus(const Manifest&m,const J&b){require(b.type==J::Object&&b.at("ok").boolean()&&str(b,"id")==m.id&&str(b,"manifest_sha256")==m.sha256,"status_integrity");}
+bool retryStatus(int s){return !s||s==429||s==507||s>=500;}
+struct RemoteError:std::runtime_error{int status;RemoteError(int s):std::runtime_error("remote_status"),status(s){}};
+}
+Client::Client(Crypto&c,Transport&t,Device local,Registry registry):c_(c),tr_(t),local_(std::move(local)),registry_(std::move(registry)){const auto&d=registry_.active(local_.id);require(c_.spki(local_.sign)==d.sign_spki&&c_.spki(local_.enc)==d.enc_spki,"local_identity_mismatch");}
+Response Client::call(const J&doc){return tr_.post(makeRequest(c_,local_,doc,nowMs()));}
+J Client::ok(const J&doc){auto r=call(doc);if(r.status!=200)throw RemoteError(r.status);require(r.body.type==J::Object&&r.body.at("ok").boolean(),"invalid_response");return r.body;}
+void Client::refresh(){auto d=ok(J::obj({{"action",J::st("registry")}}));auto next=validateRegistry(c_,J::obj({{"registry",d.at("registry")},{"registry_sig",d.at("registry_sig")}}),registry_.pin,nowMs());if(next.version==registry_.version){require(obs::canonical(next.signed_doc)==obs::canonical(registry_.signed_doc),"registry_same_version_conflict");return;}verifyRegistryUpdate(registry_,next);next.active(local_.id);registry_=std::move(next);}
+RelaySnapshot Client::status(const Manifest&m,const J&b,QueueSource*q){commonStatus(m,b);auto state=str(b,"state");if(state=="acked"||state=="cleaning"||state=="released"){const auto&peer=registry_.peers.at(m.to);require(validReceipt(c_,m,peer,b.at("receipt"),str(b,"receipt_sig"),nowMs()),"receipt_signature");if(q)q->acknowledge(b.at("receipt"),str(b,"receipt_sig"));return snapshot(State::delivered,m.bytes,m.sha256,true);}if(state=="committed")return snapshot(State::waiting_for_receiver,m.bytes,m.sha256);require(state=="reserved","invalid_state");return snapshot(State::queued);}
+RelaySnapshot Client::send(QueueSource&q,Progress progress){try{const auto&m=q.manifest();verifyManifest(c_,m,registry_,local_,true,nowMs());require(m.bytes<=MAX_CLOUD_TRANSFER&&m.chunks.size()<=MAX_CLOUD_CHUNKS,"cloud_transfer_limit");
+ notify(progress,snapshot(State::reserving));auto reserve=ok(J::obj({{"action",J::st("reserve")},{"manifest",m.doc},{"manifest_sig",J::st(m.signature)}}));auto state=status(m,reserve,&q);if(state.state!=State::queued){notify(progress,state);return state;}auto uploaded=present(reserve,m);uint64_t n=0;for(size_t i=0;i<m.chunks.size();i++){auto&d=m.chunks[i];if(!uploaded.count(i)){auto b=q.chunk(i);require(b.size()==d.size&&hex(c_.sha256(b))==d.sha256,"staging_integrity");auto result=ok(J::obj({{"action",J::st("chunk")},{"id",J::st(m.id)},{"index",J::n(i)},{"payload",J::st(base64(b))}}));require(str(result,"id")==m.id&&result.at("index").integer()==(int64_t)i&&str(result,"sha256")==d.sha256,"chunk_receipt_integrity");}n+=d.size;notify(progress,snapshot(State::uploading,n));}
+ auto committed=ok(J::obj({{"action",J::st("commit")},{"id",J::st(m.id)}}));auto result=status(m,committed,&q);require(result.state==State::waiting_for_receiver||result.state==State::delivered,"commit_state");notify(progress,result);return result;
+ }catch(const RemoteError&e){auto s=snapshot(retryStatus(e.status)?State::offline_keep_local:State::error,0,"",false,"http_"+std::to_string(e.status));notify(progress,s);return s;}catch(const std::exception&){auto s=snapshot(State::error,0,"",false,"wire_or_local_integrity");notify(progress,s);return s;}}
+std::vector<Manifest> Client::inbox(const string&after){std::map<string,J> o{{"action",J::st("inbox")}};if(!after.empty()){require(uuid(after));o.emplace("after",J::st(after));}auto b=ok(J::obj(o));const auto&i=b.at("items");require(i.type==J::Array&&i.a.size()<=50);std::vector<Manifest> result;for(const auto&x:i.a){require(x.keys({"manifest","manifest_sig","manifest_sha256"}));auto m=parseManifest(c_,x.at("manifest"),str(x,"manifest_sig"));require(m.sha256==str(x,"manifest_sha256"),"manifest_hash");verifyManifest(c_,m,registry_,local_,false,nowMs());require(m.bytes<=MAX_CLOUD_TRANSFER&&m.chunks.size()<=MAX_CLOUD_CHUNKS);result.push_back(std::move(m));}return result;}
+RelaySnapshot Client::receive(const Manifest&m,Destination&dest,Progress progress){bool begun=false;try{verifyManifest(c_,m,registry_,local_,false,nowMs());require(m.bytes<=MAX_CLOUD_TRANSFER&&m.chunks.size()<=MAX_CLOUD_CHUNKS);Secret key{c_,transferKey(c_,local_.enc,m.ephemeral_spki,m.id)};Secret metadata{c_,c_.decrypt(key.b,nonceFor(m.prefix,0xffffffff),aadFor(m.id,0xffffffff),m.meta)};auto meta=parseMeta(metadata.b);require(meta.bytes<=MAX_CLOUD_TRANSFER);
+ J receipt=dest.existing(m,meta);
+ if(receipt.null()){
+  dest.begin(m,meta);begun=true;auto hash=c_.shaStream();uint64_t bytesRead=0;
+  for(size_t i=0;i<m.chunks.size();i++){auto r=ok(J::obj({{"action",J::st("read")},{"id",J::st(m.id)},{"index",J::n(i)}}));auto&d=m.chunks[i];require(str(r,"id")==m.id&&r.at("index").integer()==(int64_t)i&&str(r,"sha256")==d.sha256);auto ciphertext=unbase64(str(r,"payload"),MAX_CHUNK,16);require(ciphertext.size()==d.size&&hex(c_.sha256(ciphertext))==d.sha256,"ciphertext_integrity");Secret plain{c_,c_.decrypt(key.b,nonceFor(m.prefix,(uint32_t)i),aadFor(m.id,(uint32_t)i),ciphertext)};bytesRead+=plain.b.size();require(bytesRead<=meta.bytes,"size_integrity");hash->update(plain.b);dest.append(plain.b);notify(progress,snapshot(State::receiving,bytesRead));}
+  require(bytesRead==meta.bytes&&hex(hash->finish())==meta.sha256,"plaintext_integrity");dest.commit(m,meta);begun=false;receipt=receiptFor(c_,local_,m,nowMs());dest.record(m,meta,receipt);
+ }
+ require(receipt.keys({"receipt","receipt_sig"})&&validReceipt(c_,m,registry_.active(local_.id),receipt.at("receipt"),str(receipt,"receipt_sig"),nowMs()),"receipt_integrity");
+ auto ack=ok(J::obj({{"action",J::st("ack")},{"receipt",receipt.at("receipt")},{"receipt_sig",receipt.at("receipt_sig")}}));commonStatus(m,ack);require(validReceipt(c_,m,registry_.active(local_.id),ack.at("receipt"),str(ack,"receipt_sig"),nowMs()),"receipt_signature");require(obs::canonical(ack.at("receipt"))==obs::canonical(receipt.at("receipt")),"ack_mismatch");
+ auto result=snapshot(State::delivered,meta.bytes,meta.sha256,true);notify(progress,result);return result;
+ }catch(const LocalConflict&){if(begun)dest.abort();auto s=snapshot(State::conflict,0,"",false,"destination_conflict");notify(progress,s);return s;}catch(const RemoteError&e){if(begun)dest.abort();auto s=snapshot(retryStatus(e.status)?State::offline_keep_local:State::error,0,"",false,"http_"+std::to_string(e.status));notify(progress,s);return s;}catch(const std::exception&){if(begun)dest.abort();auto s=snapshot(State::error,0,"",false,"wire_or_destination_integrity");notify(progress,s);return s;}}
+}
