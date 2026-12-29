@@ -22,8 +22,11 @@ final class MediaBrowseController {
     boolean publish()throws Exception{RelayFileQueue.Transfer t=stage(scope.grant.document());return relay.retry(t,null);}
     /** Local revocation is effective first. A signed notice carries only previously shared opaque IDs. */
     static String revoke(Context c)throws Exception{
-        MediaBrowseStore.Scope previous=MediaBrowseStore.load(c);RelayCrypto.Identity local=RelayLocal.identity(c);RelayRegistry registry=RelayLocal.registry(c);
-        MediaBrowseStore.revoke(c);if(previous==null||local==null||registry==null)return "Access revoked locally.";
+        MediaBrowseStore.Scope previous=null;try{previous=MediaBrowseStore.load(c);}catch(Exception ignored){}
+        MediaBrowseStore.revoke(c); // local access must be removed even if owner registry is unreadable
+        if(previous==null)return "Access revoked locally.";
+        RelayCrypto.Identity local;RelayRegistry registry;try{local=RelayLocal.identity(c);registry=RelayLocal.registry(c);}catch(Exception ignored){return "Access revoked locally.";}
+        if(local==null||registry==null)return "Access revoked locally.";
         RelayRegistry.Device peer=registry.devices.get(previous.grant.to);if(peer==null||peer.revoked||!peer.receive)return "Access revoked locally.";
         long now=System.currentTimeMillis();JSONObject notice=MediaBrowseProtocol.base("revoke",RelayCrypto.newId(),previous.grant.id,local.peer.id,peer.peer.id,now,now+MediaBrowseProtocol.REQUEST_MS);
         JSONObject signed=MediaBrowseProtocol.sign(notice,local);RelayFileQueue.Transfer queued;
