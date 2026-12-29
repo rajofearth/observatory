@@ -3,6 +3,7 @@
 #include "wire.hpp"
 #include <functional>
 #include <filesystem>
+#include <optional>
 namespace obsrelay {
 constexpr uint64_t DOWNLOAD_MAX=64ULL*1024*1024, DOWNLOAD_RANGE=1024*1024;
 struct VerifiedRange{uint64_t offset,length;string sha256;};
@@ -19,7 +20,7 @@ struct DownloadFolder{string identity;};
 DownloadFolder verifyDownloadFolder(const std::filesystem::path&,const string&filename);
 void stageDownloadRange(Crypto&,const std::filesystem::path&root,const string&owner,const string&device,const string&download,const VerifiedRange&,const Bytes&);
 Bytes loadDownloadRange(Crypto&,const std::filesystem::path&root,const string&owner,const string&device,const string&download,const VerifiedRange&);
-void discardDownloadRanges(Crypto&,const std::filesystem::path&root,const string&owner,const string&device,const string&download,const std::vector<VerifiedRange>&);
+void discardDownloadRanges(Crypto&,const std::filesystem::path&root,const string&owner,const string&device,const string&download,const std::vector<VerifiedRange>&,std::optional<uint64_t> discardUnjournaledOffset={});
 struct DownloadSaved{string assembled,readback;uint64_t bytes;};
 DownloadSaved finalizeDownloadRanges(Crypto&,const std::filesystem::path&root,const string&owner,const string&device,const string&download,const std::filesystem::path&folder,const string&folderIdentity,const string&filename,uint64_t total,const std::vector<VerifiedRange>&,const std::function<bool()>&stillAuthorized);
 #endif

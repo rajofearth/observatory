@@ -87,8 +87,8 @@ class Worker{
   if(op=="media_download_status"||op=="media_download_pause"||op=="media_download_discard"){if(!dl)return dlResponse(dl);auto&plan=dl->plan;
    if(plan.phase!="saved"&&plan.phase!="discarded"&&!dlActive(local,plan,nowMs()))plan.revoke();
    if(op=="media_download_pause")plan.pause();
-   if(op=="media_download_discard"){win(plan.phase!="saved","download_saved");discardDownloadRanges(c,downloadRoot(),i.pin.id,i.device.id,plan.id,ranges(plan));plan.discard();}
-   writeMediaBoth(i,local.state(),dl->doc());return dlResponse(dl);}
+   if(op=="media_download_discard"){win(plan.phase!="saved","download_saved");discardDownloadRanges(c,downloadRoot(),i.pin.id,i.device.id,plan.id,ranges(plan),plan.nextOffset<plan.total?std::optional<uint64_t>((uint64_t)plan.nextOffset):std::nullopt);plan.discard();}
+   if(obs::canonical(dl->doc())!=obs::canonical(wrapper.at("download")))writeMediaBoth(i,local.state(),dl->doc());return dlResponse(dl);}
   auto net=network(i,reg);const auto&current=net->client.registry();obsmedia::Engine engine(mediaContext(i,current,nowMs()),wrapper.at("engine"));
   if(op=="media_download_begin"){win(!dl||dl->plan.phase=="saved"||dl->plan.phase=="discarded","download_pending");win(engine.pending().null(),"download_pending");auto summary=engine.summary();auto item=currentItem(engine,w.doc.at("item_id").str(),w.doc.at("revision").str());auto p=obsmedia::DownloadPlan::start(i.device.id,summary.at("scope").str(),summary.at("peer").str(),item,newUuid(c),summary.at("expires_ms").integer(),nowMs());win(dlActive(engine,p,nowMs()),"download_scope_inactive");auto destination=w.doc.at("destination").str();auto folder=verifyDownloadFolder(fs::u8path(destination),p.name);if(dl&&dl->plan.phase=="saved")discardDownloadRanges(c,downloadRoot(),i.pin.id,i.device.id,dl->plan.id,ranges(dl->plan));dl=Download{p,destination,folder.identity};writeMediaBoth(i,engine.state(),dl->doc());return dlResponse(dl);}
   win(dl.has_value(),"download_missing");auto&plan=dl->plan;
