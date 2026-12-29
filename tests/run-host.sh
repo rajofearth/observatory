@@ -21,6 +21,8 @@ CXX="${CXX:-g++}"
 "$CXX" -std=c++17 -O2 tests/media_download_ui_test.cpp -o "$T/download-ui"
 "$T/download-ui"
 "$CXX" -std=c++17 -O2 tests/media_folder_ui_test.cpp -o "$T/folder-ui"
+"$CXX" -std=c++17 -O2 tests/stats_ui_model_test.cpp -o "$T/stats-ui" -ldl
+"$T/stats-ui"
 "$T/folder-ui"
 if [ -n "${OBS_NATIVE_RELAY_ROOT:-}" ]; then
  R="$OBS_NATIVE_RELAY_ROOT"
@@ -39,6 +41,13 @@ if [ -n "${OBS_NATIVE_RELAY_ROOT:-}" ]; then
  "$T/download-request-vectors" | "$T/worker-accept" 6
  "$CXX" -std=c++17 -O2 tests/media_folder_request_vectors.cpp -o "$T/folder-request-vectors"
  "$T/folder-request-vectors" | "$T/worker-accept" 4
+ "$CXX" -std=c++17 -O2 tests/stats_ui_request_vectors.cpp -o "$T/stats-request-vectors"
+ "$T/stats-request-vectors" | "$T/worker-accept" 6
+ for test in paired_stats_test stats_java_cross; do
+  "$CXX" -std=c++17 -O2 -DOBSRELAY_TEST_FIXTURE -I"$R/include" "tests/$test.cpp" "$R/src/encoding.cpp" "$R/src/crypto_openssl_test.cpp" -lcrypto -ldl -o "$T/$test"
+ done
+ "$T/paired_stats_test"
+ "$T/stats_java_cross" tests/fixtures/stats-java-vector.json
 else
  echo 'Cross-module checks skipped: set OBS_NATIVE_RELAY_ROOT to exact dependency source checkout.'
 fi
