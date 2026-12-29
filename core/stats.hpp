@@ -20,7 +20,9 @@ inline VerifiedStats validateStats(const J&r,const string&authenticated,const st
  for(auto&sp:i.a){need(sp.keys({"start_ms","end_ms","status","app","domain"}),"stats interval shape");auto a=sp.at("start_ms").integer(),b=sp.at("end_ms").integer();auto state=sp.at("status").str();need(a>=previous&&b>a&&b<=out.day.hi,"stats interval order");
  need((state=="active"&&dev==0)||(state=="screen"&&dev==1)||state=="idle"||state=="locked"||state=="unobserved","stats status/metric");
  auto app=cleanMeta(sp.at("app"),128),domain=cleanMeta(sp.at("domain"),253,true);
- if(state=="idle")idle+=b-a;if(state=="locked")locked+=b-a;out.spans.push_back({a,b,dev,state,app,domain,false});previous=b;
+ if(state=="idle"){idle+=b-a;}
+ if(state=="locked"){locked+=b-a;}
+ out.spans.push_back({a,b,dev,state,app,domain,false});previous=b;
  }
  auto unioned=unionTotals(out.spans,out.day.lo,out.day.hi);auto observed=unioned.observed[dev],used=unioned.use[dev];
  need((!out.used||*out.used==used)&&(!out.observed||*out.observed==observed)&&(!out.unknown||*out.unknown==duration-observed)&&(!out.idle||*out.idle==idle)&&(!out.locked||*out.locked==locked),"stats aggregate conflict");
