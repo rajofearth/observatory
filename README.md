@@ -24,3 +24,6 @@ Fixture totals: 7h27 PC + 6h32 phone minus 4h34 overlap = 9h25 unique observed u
 
 ## Scoped-media candidate branch
 See MEDIA-NATIVE.md for the newer explicit native worker media controls, bounded signed catalog and thumbnail workflow. This supersedes the v0.3.0 note about completely unwired media integration, but full file-copy/range stream assembly remains pending and native Windows runtime is not verified in cloud. The default fictional dashboard remains isolated.
+
+## Selected download candidate branch
+See MEDIA-DOWNLOAD.md for scope-bound verified ranges, explicit folder selection and separate save/readback gate. This supersedes the prior note that complete local selected-file assembly is not implemented only when paired with the exact new range worker. Native Windows runtime and live video stream are not verified in this cloud build.
