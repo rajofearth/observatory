@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - integration/argus-gpui-preview
+      - integration/argus-mobile-summaries
     paths:
       - 'windows/argus-gpui/**'
       - '.github/workflows/observatory-argus-gpui.yml'

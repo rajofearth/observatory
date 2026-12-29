@@ -143,16 +143,17 @@ if (-not (Test-Path -LiteralPath $exe -PathType Leaf) -or -not (Test-Path -Liter
     throw 'Verified release package is missing.'
 }
 $manifest=Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-if (-not $manifest.headless_journal_workflow_verified) {throw 'Existing headless DPAPI gate must pass first.'}
+if (-not $manifest.headless_journal_workflow_verified -or -not $manifest.headless_signed_phone_projection_verified) {throw 'Headless DPAPI and signed phone projection gates must pass first.'}
 foreach ($entry in $manifest.files) {
-    if ($entry.name -cnotin @('Observatory.exe','Observatory-Dashboard-Bridge-arm64.exe','obs-journal-read.exe')) {
+    if ($entry.name -cnotin @('Observatory.exe','Observatory-Dashboard-Bridge-arm64.exe','obs-journal-read.exe','Observatory-Relay-Worker-arm64.exe','Observatory-Paired-Bridge.exe')) {
         throw 'Unexpected executable in package manifest.'
     }
     if ($entry.architecture -ne 'x64' -or (Get-FileHash -LiteralPath (Join-Path $package $entry.name) -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.sha256) {
         throw "Package PE/hash mismatch: $($entry.name)"
     }
 }
-if (@($manifest.files).Count -ne 3) {throw 'Expected exactly three packaged executables.'}
+if (@($manifest.files).Count -ne 5) {throw 'Expected exactly five packaged executables.'}
+if (($manifest.files | Where-Object name -eq 'Observatory-Relay-Worker-arm64.exe').sha256 -ne $manifest.native_worker_sha256) {throw 'Worker pin manifest mismatch.'}
 
 $root=Join-Path ([IO.Path]::GetTempPath()) ('observatory-native-gui-qa-'+[Guid]::NewGuid().ToString('N'))
 $journal=Join-Path $root 'journal'
