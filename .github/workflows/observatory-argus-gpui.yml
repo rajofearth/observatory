@@ -34,6 +34,13 @@ jobs:
         env:
           OBS_ARCH: ${{ inputs.architecture || 'x64' }}
         run: ./windows/argus-gpui/Build.ps1 -Architecture $env:OBS_ARCH -SourceDirectory (Join-Path $env:RUNNER_TEMP 'observatory-argus-source') -OutputDirectory (Join-Path $env:RUNNER_TEMP 'observatory-argus-output')
+      - name: Exercise packaged executable on hosted Windows desktop
+        if: ${{ (inputs.architecture || 'x64') == 'x64' }}
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          & powershell.exe -NoProfile -NonInteractive -File ./windows/argus-gpui/qa/Test-PackagedExecutable.ps1 -PackageDirectory (Join-Path $env:RUNNER_TEMP 'observatory-argus-output')
+          if ($LASTEXITCODE) { throw 'Native executable UIA quality gate failed; artifact withheld.' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Observatory-native-GPUI-${{ inputs.architecture || 'x64' }}
