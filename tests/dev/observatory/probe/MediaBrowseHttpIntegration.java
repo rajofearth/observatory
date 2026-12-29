@@ -51,6 +51,24 @@ public final class MediaBrowseHttpIntegration {
             RelayFileQueue.Transfer queued=RelayFileQueue.stageMedia(mo,new ByteArrayInputStream(RelayCrypto.bytes(RelayCrypto.canonical(blocked))),MediaBrowseProtocol.name(rr),phone,pc.peer,scope,now+60000);
             try{mobile.sendOrPoll(queued,null,()->{if(!MediaBrowseProtocol.queuedAllowed(null,scope,pc.peer.id,now+60000,System.currentTimeMillis()))throw new SecurityException("Revoked");});throw new AssertionError("Revoked upload");}catch(SecurityException expected){}
             require(!queued.committed()&&desktop.inbox().isEmpty()&&new File(queued.dir,"0.bin").isFile(),"Revoked response retained, no upload");
+            // Navigation uses the same actual encrypted relay contract, never a new raw-file endpoint.
+            String navScope=RelayCrypto.newId();long nn=System.currentTimeMillis();
+            MediaBrowseProtocol.Grant nav=new MediaBrowseProtocol.Grant(navScope,phone.peer.id,pc.peer.id,"Shared media folder",nn,nn+MediaBrowseProtocol.GRANT_MS,new HashSet<>(Arrays.asList("list","navigate")));
+            RelayFileQueue.Transfer ng=send(mo,mobile,nav.document(),phone,pc,navScope,true);
+            require("grant".equals(receive(out,receipts,desktop,registry,pc,phone,ng.id()).getString("type"))&&mobile.sendOrPoll(ng,null),"Navigation grant receipt");
+            MediaBrowseProtocol.Entry folder=new MediaBrowseProtocol.Entry(RelayCrypto.newId(),"Folder","inode/directory",null,null,false,"folder");
+            MediaBrowseProtocol.Entry nestedImage=new MediaBrowseProtocol.Entry(RelayCrypto.newId(),"Nested.jpg","image/jpeg",4096L,nn,false,"media");
+            MediaBrowseProtocol.Catalog navRoot=new MediaBrowseProtocol.Catalog(Collections.singletonList(folder),secret,true,null),navChild=new MediaBrowseProtocol.Catalog(Collections.singletonList(nestedImage),secret,true,folder.id);
+            for(MediaBrowseProtocol.Catalog view:Arrays.asList(navRoot,navChild)){
+                JSONObject lr=MediaBrowseProtocol.base("request",RelayCrypto.newId(),navScope,pc.peer.id,phone.peer.id,nn,nn+MediaBrowseProtocol.REQUEST_MS).put("op","list").put("args",new JSONObject().put("cursor",JSONObject.NULL).put("limit",50).put("folder_id",view.folder==null?JSONObject.NULL:view.folder));
+                RelayFileQueue.Transfer lreq=send(po,desktop,lr,pc,phone,navScope,false);
+                JSONObject verifiedList=receive(out,receipts,mobile,registry,phone,pc,lreq.id());require(desktop.sendOrPoll(lreq,null),"Folder request receipt");
+                RelayFileQueue.Transfer lres=send(mo,mobile,MediaBrowseProtocol.response(verifiedList,nav,"ok",view.page(null,50),System.currentTimeMillis()),phone,pc,navScope,true);
+                JSONObject ld=receive(out,receipts,desktop,registry,pc,phone,lres.id()).getJSONObject("data");
+                require(mobile.sendOrPoll(lres,null)&&Objects.equals(view.folder,ld.isNull("folder_id")?null:ld.getString("folder_id")),"Bound folder response receipt");
+                require(ld.getJSONArray("entries").getJSONObject(0).getString("kind").equals(view.folder==null?"folder":"media"),"Folder kind");
+            }
+            System.out.println("Actual isolated Node E2EE navigation grant and root/nested signed folder response receipts: PASS");
             System.out.println("Actual Node loopback E2EE media grant, signed request, 50+1 catalog pages, explicit range, exact no-overwrite copy, durable receipts and revoked pending response: PASS");
         }finally{Files.walk(root.toPath()).sorted(Comparator.reverseOrder()).forEach(p->{try{Files.delete(p);}catch(Exception ignored){}});}
     }
