@@ -56,7 +56,7 @@ public static class ObservatoryQADesktop {
         return false;
     }
     static bool IsPathEdit(IntPtr hwnd,IntPtr dialog,int processId){
-        return ClassOf(hwnd)=="Edit" && (GetDlgCtrlID(hwnd)==1148 || HasPathAncestor(hwnd,dialog,processId));
+        return ClassOf(hwnd)=="Edit" && ((GetDlgCtrlID(hwnd)==1152 && GetParent(hwnd)==dialog) || GetDlgCtrlID(hwnd)==1148 || HasPathAncestor(hwnd,dialog,processId));
     }
     static void RequireDialog(IntPtr dialog,IntPtr main,int processId){
         if(!OwnedByPid(main,processId)||IsWindowEnabled(main))throw new InvalidOperationException("Main window is not disabled by a modal");
