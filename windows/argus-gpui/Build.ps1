@@ -17,7 +17,7 @@ $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer
 $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (-not $vs) { throw 'Visual Studio C++ build tools unavailable' }
 $devcmd = Join-Path $vs 'Common7\Tools\VsDevCmd.bat'
-$lines = & cmd.exe /d /s /c ('""{0}" -no_logo -arch={1} -host_arch={2} >nul && set"' -f $devcmd,$Architecture,$hostArch)
+$lines = & cmd.exe /d /c ('call "{0}" -no_logo -arch={1} -host_arch={2} >nul && set' -f $devcmd,$Architecture,$hostArch)
 if ($LASTEXITCODE) { throw 'MSVC toolchain initialization failed' }
 foreach ($line in $lines) {
   $i = $line.IndexOf('=')
