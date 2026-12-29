@@ -1,6 +1,7 @@
 #pragma once
 #include "stats.hpp"
 #include <functional>
+#include <set>
 namespace obsstats {
 using namespace obs;
 constexpr size_t MAX_SIGNED_STATS=192*1024;
