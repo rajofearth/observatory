@@ -1,0 +1,4 @@
+#include "../core/media_ui_model.hpp"
+#include <cassert>
+#include <iostream>
+int main(){using namespace obsmedia;J d=J::obj({{"ok",J::bl(true)},{"active",J::bl(false)},{"scope",J{}},{"peer",J{}},{"label",J{}},{"expires_ms",J{}},{"ops",J::arr({})},{"items",J::arr({})},{"count",J::n(0)},{"next_cursor",J{}},{"pending",J::bl(false)},{"status",J::st("No active verified media scope")},{"payload_item",J{}},{"payload_op",J{}}});Ui m;m.replace(displayState(d),0);assert(!m.canRequest(1,"list"));auto bad=d;bad.o["count"]=J::n(1);bool caught=false;try{displayState(bad);}catch(...){caught=true;}assert(caught);assert(stateReq(50).at("offset").integer()==50);assert(req("list",J::obj({{"cursor",J{}},{"limit",J::n(50)}})).at("operation").str()=="list");std::cout<<"PASS media UI inactive leak gate and exact request shape\n";}

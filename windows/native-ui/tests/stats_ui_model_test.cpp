@@ -1,0 +1,5 @@
+#include "../core/stats_ui_model.hpp"
+#include <cassert>
+#include <iostream>
+using namespace obsstats;
+int main(){string a="2242804a-a955-4da2-8898-6606c493a6f6",b="a1c671f1-9a8b-480d-97bf-866419cfa4c0",c="edab023d-5ad4-4cf3-a96f-90e11b883010",d="c1b72d29-b664-4eb4-b869-3cfcd5c364f0",day="2026-12-28";auto row=J::obj({{"device_id",J::st(c)},{"source_id",J::st(d)},{"day",J::st(day)},{"timezone",J::st("Asia/Kolkata")},{"revision",J::n(2)},{"metric",J::st("android_screen")},{"source_kind",J::st("aggregate")},{"peer_kind",J::st("phone")},{"peer_label",J::st("Synthetic phone")}});auto j=J::obj({{"ok",J::bl(true)},{"owner_id",J::st(a)},{"local_id",J::st(b)},{"items",J::arr({row})}});auto x=sourceList(j,day);assert(x.rows.size()==1&&readRequest(x.rows[0]).at("device_id").str()==c);bool bad=false;try{sourceList(j,"2026-12-29");}catch(...){bad=true;}assert(bad);j.o["items"].a[0].o["device_id"]=J::st(b);bad=false;try{sourceList(j,day);}catch(...){bad=true;}assert(bad);assert(importRequest("C:\\Synthetic\\summary.json").at("op").str()=="stats_import");std::cout<<"PASS native stats UI source/day/local-identity metadata and exact request gate\n";}

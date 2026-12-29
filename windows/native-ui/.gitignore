@@ -1,0 +1,10 @@
+*.exe
+*.png
+*.obj
+*.o
+*.pdb
+evidence/
+fixture-state/
+
+build/
+*.bundle
