@@ -47,6 +47,7 @@ final class RelayFileQueue {
         return stageWithPurpose(root,source,name,MediaBrowseProtocol.MIME,"file",from,to,null,new JSONObject().put("scope",scope).put("expires_ms",expires));
     }
     private static Transfer stageWithPurpose(File root,InputStream source,String name,String mime,String kind,RelayCrypto.Identity from,RelayCrypto.Peer to,Progress progress,JSONObject purpose)throws Exception{
+        if("stats".equals(kind)!=StatsExportProtocol.MIME.equals(mime))throw new SecurityException("Reserved summary kind/MIME");
         if(!root.isDirectory()&&!root.mkdirs())throw new IOException("Could not open encrypted queue");
         if(spool(root)>MAX_SPOOL-RelayCrypto.MAX_FILE-1024*1024)throw new IOException("Local transfer queue is full.");
         String id=RelayCrypto.newId();File partial=new File(root,id+".partial"),finalDir=new File(root,id);if(!partial.mkdir())throw new IOException("Could not stage transfer");

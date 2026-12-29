@@ -75,7 +75,7 @@ public final class RelayTransferActivity extends Activity {
     }
     private void refreshInbox(){
         if(busy||!connected)return;busy=true;show("Checking authenticated inbox…");render();
-        worker.submit(()->{List<Incoming> rows=new ArrayList<>();String status;try{Connection c=connection();for(RelayIncoming.Item i:c.inbox())if("file".equals(i.manifest.getString("kind"))){RelayIncoming.Meta m=c.metadata(i);if(!MediaBrowseProtocol.MIME.equals(m.mime))rows.add(new Incoming(i,m));}status=rows.isEmpty()?"No incoming files.":rows.size()+" verified incoming file(s).";}
+        worker.submit(()->{List<Incoming> rows=new ArrayList<>();String status;try{Connection c=connection();for(RelayIncoming.Item i:c.inbox())if("file".equals(i.manifest.getString("kind"))){RelayIncoming.Meta m=c.metadata(i);if(!MediaBrowseProtocol.MIME.equals(m.mime)&&!StatsExportProtocol.MIME.equals(m.mime))rows.add(new Incoming(i,m));}status=rows.isEmpty()?"No incoming files.":rows.size()+" verified incoming file(s).";}
             catch(Exception e){status="Inbox unavailable. No files downloaded.";rows.clear();}
             final List<Incoming> data=rows;final String m=status;runOnUiThread(()->{if(!alive)return;inbox=data;inboxChecked=true;busy=false;show(m);render();});});
     }

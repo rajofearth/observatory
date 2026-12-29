@@ -30,8 +30,27 @@ final class RelayMobileSession implements RelayTransferActivity.Connection {
     public boolean retry(RelayFileQueue.Transfer t,RelayFileQueue.Progress p)throws Exception{return retry(t,p,()->{});}
     boolean retry(RelayFileQueue.Transfer t,RelayFileQueue.Progress p,RelayHttp.Gate active)throws Exception{checkCurrent();return http.sendOrPoll(t,p,()->{active.verify();checkCurrent();MediaBrowseStore.allowQueued(app,t);});}
     public void saveFile(RelayIncoming.Item i,Intent approvedTree,RelayFileQueue.Progress progress)throws Exception{
-        checkCurrent();if(MediaBrowseProtocol.MIME.equals(metadata(i).mime))throw new SecurityException("Media controls use dedicated inbox");RelaySafDestination dest=approvedTree==null?null:new RelaySafDestination(app,approvedTree);
+        checkCurrent();if(MediaBrowseProtocol.MIME.equals(metadata(i).mime)||StatsExportProtocol.MIME.equals(metadata(i).mime))throw new SecurityException("Media controls use dedicated inbox");RelaySafDestination dest=approvedTree==null?null:new RelaySafDestination(app,approvedTree);
         RelayIncoming.receive(i,identity,registry,receipts,dest,(item,index)->{checkCurrent();return http.read(item,index);},http::acknowledge,progress);
+    }
+    /** Explicit user-selected desktop and calendar day only, bounded per action. */
+    int receiveStatsDay(String desktop,String day)throws Exception{
+        checkCurrent();
+        RelayRegistry.Device own=registry.own(identity),peer=registry.devices.get(desktop);
+        if(!own.receive||!own.stats||peer==null||peer.revoked||!peer.send||!peer.stats||!"desktop".equals(peer.kind)||peer.peer.id.equals(identity.peer.id)||!day.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"))throw new SecurityException("Selected summary scope");
+        java.time.LocalDate.parse(day);int received=0;
+        for(RelayIncoming.Item item:http.inbox()){
+            if(received>=8)break;
+            checkCurrent();if(!"stats".equals(item.manifest.getString("kind"))||!desktop.equals(item.sender.peer.id))continue;
+            RelayIncoming.Meta meta=metadata(item);
+            if(!StatsExportProtocol.MIME.equals(meta.mime)||!meta.name.equals("obs-stats-"+day+".json"))continue;
+            RelayIncoming.receiveStats(item,identity,registry,new File(app.getFilesDir(),"stats-incoming-receipts"),verified->{
+                checkCurrent();if(!day.equals(verified.base.day))throw new SecurityException("Selected summary day changed");
+                RelayStatsCache.accept(app,registry,identity,peer,verified);
+            },(entry,index)->{checkCurrent();return http.read(entry,index);},(entry,signed)->{checkCurrent();http.acknowledge(entry,signed);});
+            received++;
+        }
+        return received;
     }
     void receiveMediaControl(RelayIncoming.Item i,MediaBrowseStore.Scope scope,RelayIncoming.Destination dest)throws Exception{receiveMediaControl(i,scope,dest,()->{});}
     void receiveMediaControl(RelayIncoming.Item i,MediaBrowseStore.Scope scope,RelayIncoming.Destination dest,RelayHttp.Gate active)throws Exception{
