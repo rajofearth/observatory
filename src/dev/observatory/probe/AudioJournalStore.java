@@ -89,7 +89,7 @@ final class AudioJournalStore {
                 .put("timezone",zone)
                 .put("sync_state",approvedForUpload?"queued":"local").put("queued",approvedForUpload)
                 .put("transient_stream",transientStream).put("session_id",sessionId).put("segment_index",index);
-            writeMeta(c,id,meta);syncDirectory(dir(c));
+            writeMeta(c,id,meta);syncDirectory(dir(c));syncDirectory(dir(c).getParentFile());
             if(!raw.delete())throw new IOException("Protected but private staging cleanup failed");
         }finally{if(temp.exists())temp.delete();}
     }
@@ -140,11 +140,11 @@ final class AudioJournalStore {
         OutputStream bounded=new OutputStream(){public void write(int b)throws IOException{if(bytes.size()>=AudioJournalProtocol.MAX_AUDIO)throw new IOException("Clip limit");bytes.write(b);}public void write(byte[] b,int off,int n)throws IOException{if(n>AudioJournalProtocol.MAX_AUDIO-bytes.size())throw new IOException("Clip limit");bytes.write(b,off,n);}};
         try{
             try(InputStream in=new BufferedInputStream(new FileInputStream(archive))){long size=JournalCipher.decrypt(in,bounded,localEnvelope(c));if(size<1||size!=bytes.size())throw new IOException("Clip verification failed");}
-            byte[] data=bytes.toByteArray();try{verifyPairedFormat(data);return data;}catch(Exception bad){Arrays.fill(data,(byte)0);throw bad;}
+            byte[] data=bytes.toByteArray();try{verifyPairedFormat(data,duration);return data;}catch(Exception bad){Arrays.fill(data,(byte)0);throw bad;}
         }finally{bytes.wipe();}
     }
     /** Verify actual finalized AAC track metadata, not just requested encoder settings. */
-    private static void verifyPairedFormat(byte[] data)throws Exception{
+    private static void verifyPairedFormat(byte[] data,long durationMs)throws Exception{
         android.media.MediaExtractor extractor=new android.media.MediaExtractor();
         android.media.MediaDataSource source=new android.media.MediaDataSource(){
             public long getSize(){return data.length;}
@@ -155,6 +155,7 @@ final class AudioJournalStore {
             extractor.setDataSource(source);if(extractor.getTrackCount()!=1)throw new IOException("Expected one audio track");
             android.media.MediaFormat f=extractor.getTrackFormat(0);
             if(!"audio/mp4a-latm".equals(f.getString(android.media.MediaFormat.KEY_MIME))||f.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)!=24000||f.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)!=1)throw new IOException("Clip format incompatible with paired journal");
+            if(!f.containsKey(android.media.MediaFormat.KEY_DURATION)||Math.abs(f.getLong(android.media.MediaFormat.KEY_DURATION)/1000-durationMs)>1000)throw new IOException("Clip duration incompatible with journal metadata");
         }catch(RuntimeException e){throw new IOException("Could not verify AAC metadata",e);}finally{extractor.release();source.close();}
     }
     /** Produces ciphertext only, wrapped for a separately configured owner-reader key.

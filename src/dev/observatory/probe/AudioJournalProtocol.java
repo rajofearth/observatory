@@ -36,9 +36,7 @@ final class AudioJournalProtocol {
         JSONObject signed=new JSONObject().put("doc",doc).put("signature",RelayCrypto.sign(sender.signing.getPrivate(),DOMAIN,doc));
         byte[] header=RelayCrypto.bytes(RelayCrypto.canonical(signed));
         if(header.length<1||header.length>MAX_HEADER)throw new IOException("Journal header bound");
-        ByteArrayOutputStream out=new ByteArrayOutputStream(8+header.length+audio.length);
-        DataOutputStream data=new DataOutputStream(out);data.writeInt(0x4f4a5231);data.writeInt(header.length);data.write(header);data.write(audio);data.flush();
-        return out.toByteArray();
+        return java.nio.ByteBuffer.allocate(8+header.length+audio.length).putInt(0x4f4a5231).putInt(header.length).put(header).put(audio).array();
     }
     static JSONObject verified(byte[] frame,RelayCrypto.Peer sender,RelayCrypto.Peer recipient,String name)throws Exception{
         if(frame==null||frame.length<9||frame.length>MAX_FRAME)throw new IOException("Journal frame bound");
