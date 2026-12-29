@@ -35,3 +35,6 @@ private-config/
 *.pem
 *.key
 *.keystore.properties
+
+# Local generated native QA artifacts
+/windows/build-native-qa/

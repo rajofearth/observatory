@@ -18,6 +18,15 @@ mkdir -p build
 rm -rf build/classes build/dex build/res build/source
 mkdir -p build/classes build/dex build/res build/source
 cp -R src/. build/source/
+# Fork-safe default: no contact with the upstream public release service.
+update_host="${OBSERVATORY_UPDATE_HOST:-}"
+if [[ -n "$update_host" && ! "$update_host" =~ ^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$ ]]; then
+    echo 'OBSERVATORY_UPDATE_HOST must be a DNS hostname (no scheme, path, port or credentials).' >&2
+    exit 2
+fi
+update_file=build/source/dev/observatory/probe/UpdatePolicy.java
+sed "s|static final String HOST=\"observatory-updates.vercel.app\";|static final String HOST=\"$update_host\";|" "$update_file" > "$update_file.tmp"
+mv "$update_file.tmp" "$update_file"
 if [[ -n "$sync_origin" ]]; then
     sync_file=build/source/dev/observatory/probe/Sync.java
     sed "s|static final String BASE=\"\";|static final String BASE=\"$sync_origin/api/\";|" "$sync_file" > "$sync_file.tmp"

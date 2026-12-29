@@ -55,3 +55,6 @@ Tests use fictional telemetry; no real account access. The separate offline lab 
 ## Repository and licensing
 
 The public history preserves the recovered source commits, original version tags and research branch; deployment identifiers and identifying pilot anecdotes were anonymized before publication, so commit hashes differ from private recovery backups. No signing keys, pairing tokens, personal archives or live reports are included. A code license has not yet been selected; public visibility alone is not permission to redistribute the code. The separately bundled London basemap is derived from OpenStreetMap contributors and distributed under ODbL 1.0, as documented in [map data provenance](references/offline-map.md).
+
+## Unified source preview
+See [PUBLIC-BUILD.md](PUBLIC-BUILD.md) for fork-safe self-hosting and Windows native legacy QA build. The source build disables upstream update requests unless the builder explicitly specifies their own hostname using OBSERVATORY_UPDATE_HOST. This is a source integration, not a stable release.

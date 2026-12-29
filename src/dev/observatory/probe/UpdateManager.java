@@ -21,7 +21,7 @@ final class UpdateManager {
     static final String APK_FILE="verified-update.apk";
     private static final ExecutorService WORK=Executors.newSingleThreadExecutor();
     private UpdateManager(){}
-    static boolean enabled(Context c){return UpdatePolicy.PACKAGE.equals(c.getPackageName());}
+    static boolean enabled(Context c){return !UpdatePolicy.HOST.isEmpty()&&UpdatePolicy.PACKAGE.equals(c.getPackageName());}
     static SharedPreferences pref(Context c){return c.getSharedPreferences(PREF,Context.MODE_PRIVATE);}
     static long installedVersion(Context c)throws Exception{return c.getPackageManager().getPackageInfo(c.getPackageName(),0).getLongVersionCode();}
     static String installedName(Context c){try{return c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName;}catch(Exception e){return "Unknown";}}
