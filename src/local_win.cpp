@@ -2,6 +2,7 @@
 #include <windows.h>
 #include "local_win.hpp"
 #include "control.hpp"
+#include "stats_transport.hpp"
 #include <algorithm>
 #include <system_error>
 namespace obsrelay {
@@ -57,7 +58,7 @@ struct WDestination final:Destination{
 };
 }
 std::unique_ptr<QueueSource> stageWindowsQueue(Crypto&c,const Registry&r,const Device&d,const string&recipient,const string&kind,const string&mime,const fs::path&src,const fs::path&root,Progress progress){
- require(mime!=MEDIA_MIME,"reserved_media_control_mime");auto& self=r.active(d.id,"relay:send");auto& peer=r.active(recipient,"relay:receive");require(c.spki(d.sign)==self.sign_spki&&c.spki(d.enc)==self.enc_spki&&d.id!=recipient);require(kind=="file"||kind=="audio"||kind=="stats");if(kind=="stats")require(self.scopes.count("relay:stats")&&peer.scopes.count("relay:stats"));
+ require(mime!=MEDIA_MIME,"reserved_media_control_mime");require(kind!="stats"&&mime!=STATS_MIME,"reserved_stats_destination");auto& self=r.active(d.id,"relay:send");auto& peer=r.active(recipient,"relay:receive");require(c.spki(d.sign)==self.sign_spki&&c.spki(d.enc)==self.enc_spki&&d.id!=recipient);require(kind=="file"||kind=="audio"||kind=="stats");if(kind=="stats")require(self.scopes.count("relay:stats")&&peer.scopes.count("relay:stats"));
  auto name=src.filename().u8string();require(safeName(name));File input;fileInput(input,src);auto n=fileSize(input);auto chunkCount=std::max<uint64_t>(1,(n+1024*1024-1)/(1024*1024));require(chunkCount<=MAX_CLOUD_CHUNKS&&n+16*chunkCount<=MAX_CLOUD_TRANSFER);auto privateRoot=cleanRoot(root);File stagingLock;lockFile(stagingLock,privateRoot/L".stage.lock");uint64_t used=0;size_t rows=0;for(const auto&ent:fs::directory_iterator(privateRoot)){if(ent.path().filename()==L".stage.lock")continue;require(uuid(ent.path().filename().u8string())&&++rows<=256,"queue_directory_bound");auto child=cleanRoot(ent.path());for(const auto&f:fs::directory_iterator(child)){auto name=f.path().filename().u8string();require(name=="manifest.dpapi"||name=="receipt.dpapi"||name=="state.dpapi"||(name.rfind(".state-",0)==0&&name.size()==47&&uuid(name.substr(7,36))&&name.substr(43)==".tmp")||(name.rfind("chunk-",0)==0&&name.size()<32&&name.substr(name.size()-4)==".bin"),"queue_unexpected_path");File q;fileInput(q,f.path());auto bytes=fileSize(q);require(bytes<=8*1024*1024&&used<=256ULL*1024*1024-bytes,"queue_budget");used+=bytes;}}require(used+n+16*chunkCount+65536<=256ULL*1024*1024,"queue_budget");auto dir=privateRoot/fs::u8path(newUuid(c));require(CreateDirectoryW(dir.c_str(),nullptr),"queue_create");auto id=dir.filename().u8string();auto eph=c.generate(Purpose::encryption);auto prefix=c.random(8);Secret key{c,transferKey(c,eph,peer.enc_spki,id)};auto hash=c.shaStream();std::vector<J> chunks;uint64_t total=0;
  for(uint64_t pos=0,index=0;pos<n||index==0;index++){require(index<MAX_CLOUD_CHUNKS);size_t amount=(size_t)std::min<uint64_t>(1024*1024,n-pos);Secret plain{c,readExactly(input,amount)};hash->update(plain.b);auto encrypted=c.encrypt(key.b,nonceFor(prefix,(uint32_t)index),aadFor(id,(uint32_t)index),plain.b);total+=encrypted.size();require(total<=MAX_CLOUD_TRANSFER);durableFile(chunkPath(dir,index),encrypted);chunks.push_back(J::obj({{"index",J::n(index)},{"size",J::n(encrypted.size())},{"sha256",J::st(hex(c.sha256(encrypted)))}}));pos+=amount;if(progress)progress({State::queued,pos,"",false,""});}
  require(fileSize(input)==n,"source_changed");input.close();auto md=J::obj({{"name",J::st(name)},{"mime",J::st(mime)},{"plaintext_bytes",J::n(n)},{"plaintext_sha256",J::st(hex(hash->finish()))}});Secret metadata{c,bytes(obs::canonical(md))};parseMeta(metadata.b);auto encryptedMeta=c.encrypt(key.b,nonceFor(prefix,0xffffffff),aadFor(id,0xffffffff),metadata.b);
@@ -85,5 +86,29 @@ struct PrivateControlStore final:ControlStore{
 };
 }
 std::unique_ptr<ControlStore> windowsControlStore(Crypto&c,const Registry&r,const Device&d,const fs::path&root){return std::make_unique<PrivateControlStore>(c,r,d,root);}
+
+namespace {
+struct WindowsStatsStore final:StatsStore {
+ Crypto&c;OwnerPin pin;Device local;fs::path records,receipts;
+ static constexpr uint64_t TOTAL=64ULL*1024*1024,RECEIPT_TOTAL=8ULL*1024*1024;
+ WindowsStatsStore(Crypto&cc,const OwnerPin&p,const Device&d,const fs::path&base):c(cc),pin(p),local(d){auto root=cleanRoot(base);records=root/L"records";receipts=root/L"receipts";for(auto&x:{records,receipts}){if(absent(x))require(CreateDirectoryW(x.c_str(),nullptr),"stats_store_create");cleanRoot(x);}}
+ Bytes ctx(const string&role,const string&id){return bytes("ObservatoryRelay-v1/stats/"+pin.id+"/"+local.id+"/"+role+"/"+id);}
+ string keyName(const StatsKey&k){require(uuid(k.device)&&uuid(k.source)&&statsDay(k.day),"stats_key_invalid");return k.device+"_"+k.source+".dpapi";}
+ StatsKey parseName(const string&day,const string&n){require(statsDay(day)&&n.size()==79&&n[36]=='_'&&n.substr(73)==".dpapi"&&uuid(n.substr(0,36))&&uuid(n.substr(37,36)),"stats_store_path");return {n.substr(0,36),n.substr(37,36),day};}
+ bool temp(const string&n){return n.size()==47&&n.rfind(".stats-",0)==0&&uuid(n.substr(7,36))&&n.substr(43)==".tmp";}
+ fs::path path(const StatsKey&k){return records/fs::u8path(k.day)/fs::u8path(keyName(k));}
+ uint64_t sizeChecked(const fs::path&p,size_t max){File f;fileInput(f,p);auto n=fileSize(f);require(n<=max,"stats_store_budget");return n;}
+ void bounds(const fs::path&day,uint64_t extra,bool newRecord){size_t days=0,rows=0,dayCount=0;uint64_t total=0;for(auto&e:fs::directory_iterator(cleanRoot(records))){auto date=e.path().filename().u8string();require(statsDay(date)&&++days<=1024,"stats_store_path");for(auto&f:fs::directory_iterator(cleanRoot(e.path()))){auto n=f.path().filename().u8string();if(!temp(n)){parseName(date,n);require(++rows<=1024,"stats_store_budget");if(e.path()==day)require(++dayCount<=128,"stats_day_budget");}auto z=sizeChecked(f.path(),STATS_MAX+65536);require(total<=TOTAL-z,"stats_store_budget");total+=z;}}
+ require(total<=TOTAL-extra&&(!newRecord||(rows<1024&&dayCount<128)),"stats_store_budget");}
+ void atomic(const fs::path&p,const Bytes&data){auto t=p.parent_path()/fs::u8path(".stats-"+newUuid(c)+".tmp");durableFile(t,data);if(!MoveFileExW(t.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){safeDelete(t);throw std::runtime_error("stats_store_write");}}
+ J get(const StatsKey&k)override{auto p=path(k);if(absent(p.parent_path()))return J{};cleanRoot(p.parent_path());if(absent(p))return J{};auto enc=readBounded(p,STATS_MAX+65536);Secret plain{c,c.unprotect(enc,ctx("record",k.day+"/"+keyName(k)))};require(plain.b.size()<=STATS_MAX,"stats_store_budget");return obs::Parser(ascii(plain.b),STATS_MAX,100000).parse();}
+ void put(const StatsKey&k,const J&e)override{auto p=path(k);Secret plain{c,bytes(obs::canonical(e))};require(plain.b.size()<=STATS_MAX,"stats_store_budget");auto enc=c.protect(plain.b,ctx("record",k.day+"/"+keyName(k)));require(enc.size()<=STATS_MAX+65536,"stats_store_budget");bool newRecord=absent(p.parent_path())||absent(p);bounds(p.parent_path(),enc.size(),newRecord);if(absent(p.parent_path()))require(CreateDirectoryW(p.parent_path().c_str(),nullptr),"stats_store_create");cleanRoot(p.parent_path());atomic(p,enc);auto read=get(k);require(obs::canonical(read)==obs::canonical(e),"stats_store_readback");}
+ std::vector<StatsKey> list(const string&day)override{require(statsDay(day),"stats_day_invalid");auto p=records/fs::u8path(day);if(absent(p))return {};std::vector<StatsKey> out;size_t entries=0;for(auto&f:fs::directory_iterator(cleanRoot(p))){require(++entries<=256,"stats_day_budget");auto n=f.path().filename().u8string();if(temp(n))continue;sizeChecked(f.path(),STATS_MAX+65536);out.push_back(parseName(day,n));require(out.size()<=128,"stats_day_budget");}std::sort(out.begin(),out.end(),[](auto&a,auto&b){return a.device==b.device?a.source<b.source:a.device<b.device;});return out;}
+ fs::path recPath(const string&id){require(uuid(id),"stats_key_invalid");return receipts/fs::u8path(id+".dpapi");}
+ J receipt(const string&id)override{auto p=recPath(id);if(absent(p))return J{};auto enc=readBounded(p,16384);Secret plain{c,c.unprotect(enc,ctx("receipt",id))};require(plain.b.size()<=8192,"stats_receipt_budget");return obs::Parser(ascii(plain.b),8192,1000).parse();}
+ void record(const string&id,const J&doc)override{auto p=recPath(id);auto prior=receipt(id);if(!prior.null()){require(obs::canonical(prior)==obs::canonical(doc),"stats_receipt_conflict");return;}Secret plain{c,bytes(obs::canonical(doc))};require(plain.b.size()<=8192,"stats_receipt_budget");auto enc=c.protect(plain.b,ctx("receipt",id));require(enc.size()<=16384,"stats_receipt_budget");size_t count=0;uint64_t used=0;for(auto&e:fs::directory_iterator(cleanRoot(receipts))){auto n=e.path().filename().u8string();require(temp(n)||(n.size()==42&&uuid(n.substr(0,36))&&n.substr(36)==".dpapi"),"stats_store_path");require(++count<2048,"stats_receipt_budget");auto z=sizeChecked(e.path(),16384);require(used<=RECEIPT_TOTAL-z,"stats_receipt_budget");used+=z;}require(used<=RECEIPT_TOTAL-enc.size(),"stats_receipt_budget");atomic(p,enc);require(obs::canonical(receipt(id))==obs::canonical(doc),"stats_store_readback");}
+};
+}
+std::unique_ptr<StatsStore> windowsStatsStore(Crypto&c,const OwnerPin&p,const Device&d,const fs::path&root){return std::make_unique<WindowsStatsStore>(c,p,d,root);}
 
 }
