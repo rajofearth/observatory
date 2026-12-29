@@ -16,10 +16,20 @@ CXX="${CXX:-g++}"
 "$T/relay-ui"
 "$CXX" -std=c++17 -O2 tests/media_scope_test.cpp -o "$T/media"
 "$T/media"
+"$CXX" -std=c++17 -O2 tests/media_ui_model_test.cpp -o "$T/media-ui"
+"$T/media-ui"
 if [ -n "${OBS_NATIVE_RELAY_ROOT:-}" ]; then
  R="$OBS_NATIVE_RELAY_ROOT"
  "$CXX" -std=c++17 -O2 -DOBSRELAY_TEST_FIXTURE -I"$R/include" tests/media_java_cross.cpp "$R/src/encoding.cpp" "$R/src/crypto_openssl_test.cpp" -lcrypto -o "$T/media-cross"
+ for test in media_engine_test media_engine_dynamic; do
+  "$CXX" -std=c++17 -O2 -DOBSRELAY_TEST_FIXTURE -I"$R/include" "tests/$test.cpp" "$R/src/encoding.cpp" "$R/src/crypto_openssl_test.cpp" -lcrypto -o "$T/$test"
+  "$T/$test"
+ done
  "$T/media-cross"
+ for test in media_engine_test media_engine_dynamic; do
+  "$CXX" -std=c++17 -O2 -DOBSRELAY_TEST_FIXTURE -I"$R/include" "tests/$test.cpp" "$R/src/encoding.cpp" "$R/src/crypto_openssl_test.cpp" -lcrypto -o "$T/$test"
+  "$T/$test"
+ done
  "$CXX" -std=c++17 -O2 tests/ui_request_vectors.cpp -o "$T/request-vectors"
  "$CXX" -std=c++17 -O2 -DOBSRELAY_TEST_FIXTURE -I"$R/include" tests/worker_accept_requests.cpp "$R/src/worker_protocol.cpp" "$R/src/wire.cpp" "$R/src/encoding.cpp" "$R/src/crypto_openssl_test.cpp" -lcrypto -o "$T/worker-accept"
  "$T/request-vectors" | "$T/worker-accept"
