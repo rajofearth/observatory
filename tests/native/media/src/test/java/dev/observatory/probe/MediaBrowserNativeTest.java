@@ -42,16 +42,20 @@ public class MediaBrowserNativeTest {
         static final String[] COL={DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE,DocumentsContract.Document.COLUMN_SIZE,DocumentsContract.Document.COLUMN_LAST_MODIFIED};
         @Override public Cursor queryDocument(String id,String[] projection)throws FileNotFoundException{
             MatrixCursor c=new MatrixCursor(COL);if(ROOT.equals(id))c.addRow(new Object[]{ROOT,"SyntheticQA",DocumentsContract.Document.MIME_TYPE_DIR,null,null});
+            else if(id.equals(ROOT+"/subfolder")||id.equals(ROOT+"/subfolder/deep"))c.addRow(new Object[]{id,id.substring(id.lastIndexOf('/')+1),DocumentsContract.Document.MIME_TYPE_DIR,null,null});
             else if(id.startsWith(ROOT+"/"))c.addRow(new Object[]{id,id.substring(ROOT.length()+1),"image/jpeg",payload.length(),modified});
             else throw new FileNotFoundException("Out of scope");return c;
         }
         @Override public Cursor queryChildDocuments(String parent,String[] projection,String sortOrder)throws FileNotFoundException{
-            if(!ROOT.equals(parent))throw new FileNotFoundException("Out of scope");queries++;MatrixCursor c=new MatrixCursor(COL);
+            queries++;MatrixCursor c=new MatrixCursor(COL);
+            if(parent.equals(ROOT+"/subfolder")){c.addRow(new Object[]{parent+"/nested.jpg","nested.jpg","image/jpeg",payload.length(),modified});c.addRow(new Object[]{parent+"/deep","deep",DocumentsContract.Document.MIME_TYPE_DIR,null,null});return c;}
+            if(parent.equals(ROOT+"/subfolder/deep")){c.addRow(new Object[]{parent+"/deep.jpg","deep.jpg","image/jpeg",payload.length(),modified});return c;}
+            if(!ROOT.equals(parent))throw new FileNotFoundException("Out of scope");
             for(int n=0;n<60;n++){String name=String.format(Locale.ROOT,"fixture-%02d.jpg",n);c.addRow(new Object[]{ROOT+"/"+name,name,"image/jpeg",payload.length(),modified});}
             c.addRow(new Object[]{ROOT+"/subfolder","subfolder",DocumentsContract.Document.MIME_TYPE_DIR,null,null});
             c.addRow(new Object[]{ROOT+"/not-media.txt","not-media.txt","text/plain",4L,modified});return c;
         }
-        @Override public boolean isChildDocument(String parent,String child){return ROOT.equals(parent)&&child.startsWith(ROOT+"/")&&!child.substring(ROOT.length()+1).contains("/");}
+        @Override public boolean isChildDocument(String parent,String child){return (parent.equals(ROOT)||parent.startsWith(ROOT+"/"))&&child.startsWith(parent+"/");}
         @Override public android.content.res.AssetFileDescriptor openDocumentThumbnail(String id,android.graphics.Point size,CancellationSignal signal)throws FileNotFoundException{
             if(!isChildDocument(ROOT,id)||thumbnailPayload==null)throw new FileNotFoundException("Thumbnail denied");thumbnails++;return new android.content.res.AssetFileDescriptor(ParcelFileDescriptor.open(thumbnailPayload,ParcelFileDescriptor.MODE_READ_ONLY),0,thumbnailPayload.length());
         }
@@ -86,6 +90,25 @@ public class MediaBrowserNativeTest {
         JSONObject thumbnail=MediaBrowseStore.thumbnail(c,thumbScope,ts,te.id,te.revision);
         byte[] jpg=RelayCrypto.unb64(thumbnail.getString("payload_b64"));assertTrue(jpg.length>0&&jpg.length<=MediaBrowseProtocol.MAX_THUMB);assertEquals(RelayCrypto.hash(jpg),thumbnail.getString("sha256"));
         assertEquals(1,provider.thumbnails);assertEquals(1,provider.reads);
-        MediaBrowseStore.revoke(c);provider.thumbnailPayload.delete();provider.payload.delete();
+        MediaBrowseStore.revoke(c);
+        MediaBrowseStore.Scope nav=MediaBrowseStore.create(c,approved,f.getJSONObject("receiver").getString("id"),false,true,true);
+        int scans=provider.queries,reads=provider.reads;
+        MediaBrowseStore.Snapshot root=MediaBrowseStore.snapshot(c,nav,null,true);assertEquals(61,root.catalog.entries.size());assertTrue(root.catalog.page(null,50).isNull("folder_id"));
+        MediaBrowseProtocol.Entry folder=root.catalog.entries.stream().filter(x->"folder".equals(x.kind)).findFirst().get();
+        assertEquals("inode/directory",folder.mime);assertNull(folder.bytes);assertFalse(folder.thumbnail);
+        try{MediaBrowseStore.snapshot(c,nav,RelayCrypto.newId(),false);fail("Undiscovered handle");}catch(FileNotFoundException expected){}
+        assertEquals(scans+1,provider.queries);
+        MediaBrowseStore.Snapshot nested=MediaBrowseStore.snapshot(c,nav,folder.id,true);assertEquals(2,nested.catalog.entries.size());
+        assertEquals(folder.id,nested.catalog.page(null,50).getString("folder_id"));assertSame(nested,MediaBrowseStore.snapshot(c,nav,folder.id,false));assertEquals(scans+2,provider.queries);
+        String rootCursor=root.catalog.page(null,50).getString("next_cursor");try{nested.catalog.page(rootCursor,50);fail("Foreign folder cursor");}catch(SecurityException expected){}
+        MediaBrowseProtocol.Entry nestedMedia=nested.catalog.entries.stream().filter(x->"media".equals(x.kind)).findFirst().get();
+        assertSame(nested,MediaBrowseStore.snapshotForItem(c,nav,nestedMedia.id));assertEquals(reads,provider.reads);
+        JSONObject nestedRange=MediaBrowseStore.range(c,nav,nested,nestedMedia.id,nestedMedia.revision,17,100);assertArrayEquals(Arrays.copyOfRange(data,17,117),RelayCrypto.unb64(nestedRange.getString("payload_b64")));
+        assertEquals(reads+1,provider.reads);
+        try{MediaBrowseStore.range(c,nav,root,folder.id,folder.revision,0,1);fail("Folder bytes");}catch(FileNotFoundException expected){}
+        MediaBrowseStore.revoke(c);assertNull(MediaBrowseStore.load(c));
+        try{MediaBrowseStore.snapshot(c,nav,folder.id,false);fail("Revoked folder");}catch(SecurityException expected){}
+        assertEquals(reads+1,provider.reads);
+        provider.thumbnailPayload.delete();provider.payload.delete();
     }
 }
