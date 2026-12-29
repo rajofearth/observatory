@@ -15,7 +15,7 @@ string identity(const BY_HANDLE_FILE_INFORMATION&i){return std::to_string(i.dwVo
 struct LockedFolder{
  fs::path folder;std::vector<std::unique_ptr<Handle>> handles;string identity;
  explicit LockedFolder(fs::path p):folder(std::move(p)){ok(safeWindowsPath(folder.u8string(),true),"unsafe_local_storage");auto cur=folder.root_path();
- auto lock=[&](const fs::path&q){auto f=std::make_unique<Handle>();f->h=CreateFileW(q.c_str(),FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_BACKUP_SEMANTICS,nullptr);ok(f->h!=INVALID_HANDLE_VALUE,"unsafe_local_storage");identity=obsrelay::identity(info(f->h,true));handles.push_back(std::move(f));};lock(cur);for(auto&part:folder.relative_path()){cur/=part;lock(cur);}}
+ auto lock=[&](const fs::path&q){auto f=std::make_unique<Handle>();f->h=CreateFileW(q.c_str(),FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_BACKUP_SEMANTICS,nullptr);ok(f->h!=INVALID_HANDLE_VALUE,"unsafe_local_storage");identity=obsrelay::identity(info(f->h,true));handles.push_back(std::move(f));};lock(cur);for(const auto part:folder.relative_path()){cur/=part;lock(cur);}}
  HANDLE handle()const{return handles.back()->h;}
  fs::path target(const string&name){ok(safeName(name),"unsafe_download_name");auto p=folder/fs::u8path(name);ok(p.parent_path()==folder&&safeWindowsPath(p.u8string(),false),"unsafe_download_name");return p;}
 };
