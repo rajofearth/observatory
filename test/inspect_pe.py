@@ -21,6 +21,6 @@ for name in sys.argv[1:]:
         n=offset(d[3]);dlls.append(b[n:b.index(0,n)].decode('ascii').lower())
     assert 'bcrypt.dll' in dlls and 'ncrypt.dll' in dlls and 'crypt32.dll' in dlls
     assert not any(any(s in d for s in ('node','webview','ssl','crypto','curl')) for d in dlls)
-    if 'Loopback' in p.name:assert 'winhttp.dll' in dlls
+    if 'Loopback' in p.name or 'Worker' in p.name:assert 'winhttp.dll' in dlls
     results.append({'file':p.name,'bytes':len(b),'machine':'ARM64 0xAA64','format':'PE32+','imports':dlls,'windows_runtime_executed':False})
 print(json.dumps(results,indent=2))
