@@ -23,6 +23,7 @@ struct Destination{
  virtual void record(const Manifest&,const Meta&,const J& receiptEnvelope)=0; // persist before wire ACK
  virtual void abort()noexcept=0;
 };
+struct InboxPage{std::vector<Manifest> items;string next_cursor;};
 using Progress=std::function<void(const RelaySnapshot&)>;
 class Client{
  Crypto& c_;Transport& tr_;Device local_;Registry registry_;
@@ -35,6 +36,8 @@ public:
  RelaySnapshot send(QueueSource&,Progress progress={});
  RelaySnapshot receive(const Manifest&,Destination&,Progress progress={});
  std::vector<Manifest> inbox(const string& after="");
+ InboxPage inboxPage(const string& after="");
+ Manifest incoming(const string& id);
 };
 // Windows product entry: exact owner-signed origin, default TLS trust and no redirects.
 // Host fixture transport is separate test-only source; no plaintext HTTP in product.
