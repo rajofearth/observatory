@@ -51,13 +51,13 @@ final class RelayIncoming {
         File tmp=File.createTempFile("receipt-",".partial",dir);try{try(FileOutputStream out=new FileOutputStream(tmp)){out.write(RelayCrypto.bytes(RelayCrypto.canonical(signed)));out.getFD().sync();}Files.move(tmp.toPath(),path.toPath(),StandardCopyOption.ATOMIC_MOVE);}finally{tmp.delete();}
     }
     static synchronized void receive(Item i,RelayCrypto.Identity local,RelayRegistry reg,File receipts,Destination dest,Source source,Ack ack,RelayFileQueue.Progress progress)throws Exception{
-        Item item=verify(i.manifest,i.signature,i.hash,local,reg);if(!"file".equals(item.manifest.getString("kind")))throw new SecurityException("Use dedicated stats or audio destination");
+        Item item=verify(i.manifest,i.signature,i.hash,local,reg);if(!"file".equals(item.manifest.getString("kind"))||StatsExportProtocol.MIME.equals(metadata(item,local).mime))throw new SecurityException("Use dedicated stats or audio destination");
         if(!receipts.isDirectory()&&!receipts.mkdirs())throw new IOException("Receipt storage unavailable");File saved=new File(receipts,item.id()+".json");
         if(saved.exists()){ack.send(item,readReceipt(saved,item,local));return;}
         if(dest==null)throw new IOException("Select destination first");
         byte[] key=RelayCrypto.key(local.exchange.getPrivate(),RelayCrypto.publicKey(item.manifest.getString("ephemeral_spki")),item.id()),prefix=RelayCrypto.unb64(item.manifest.getString("nonce_prefix"));boolean durable=false;
         try{
-            Meta m=metadata(item,key,prefix);long total=0;MessageDigest digest=MessageDigest.getInstance("SHA-256");JSONArray chunks=item.manifest.getJSONArray("chunks");
+            Meta m=metadata(item,key,prefix);if(StatsExportProtocol.MIME.equals(m.mime))throw new SecurityException("Summary controls use dedicated inbox");long total=0;MessageDigest digest=MessageDigest.getInstance("SHA-256");JSONArray chunks=item.manifest.getJSONArray("chunks");
             try(OutputStream out=dest.openNew(m,item.id())){if(out==null)throw new IOException("Destination unavailable");
                 for(int n=0;n<chunks.length();n++){JSONObject d=chunks.getJSONObject(n);byte[] c=source.read(item,n);if(c.length!=d.getInt("size")||!RelayCrypto.hash(c).equals(d.getString("sha256")))throw new SecurityException("Ciphertext mismatch");
                     byte[] p=RelayCrypto.decrypt(key,prefix,item.id(),n,c);try{total+=p.length;if(total>m.length)throw new SecurityException("Plaintext too long");digest.update(p);out.write(p);if(progress!=null)progress.bytes(total);}finally{Arrays.fill(p,(byte)0);}}
@@ -65,6 +65,44 @@ final class RelayIncoming {
             if(total!=m.length||!RelayCrypto.hex(digest.digest()).equals(m.hash))throw new SecurityException("Plaintext hash mismatch");
             dest.finish(m);durable=true;JSONObject signed=receipt(item,local);save(receipts,saved,signed);ack.send(item,signed);
         }finally{Arrays.fill(key,(byte)0);if(!durable)dest.abort();dest.close();}
+    }
+    interface StatsSink {void persist(SignedStats verified)throws Exception;}
+    /** Explicitly selected stats only; never ordinary filesystem/SAF receive. */
+    static synchronized void receiveStats(Item i,RelayCrypto.Identity local,RelayRegistry reg,File receipts,StatsSink sink,Source source,Ack ack)throws Exception{
+        Item item=verify(i.manifest,i.signature,i.hash,local,reg);
+        if(!"stats".equals(item.manifest.getString("kind"))||!"desktop".equals(item.sender.kind)||sink==null)throw new SecurityException("Desktop summary only");
+        byte[] key=RelayCrypto.key(local.exchange.getPrivate(),RelayCrypto.publicKey(item.manifest.getString("ephemeral_spki")),item.id()),prefix=RelayCrypto.unb64(item.manifest.getString("nonce_prefix"));
+        try{
+            Meta meta=metadata(item,key,prefix);
+            if(!StatsExportProtocol.MIME.equals(meta.mime)||meta.length<1||meta.length>SignedStats.MAX_BYTES||!meta.name.matches("obs-stats-[0-9]{4}-[0-9]{2}-[0-9]{2}\\.json"))throw new SecurityException("Summary metadata");
+            JSONArray chunks=item.manifest.getJSONArray("chunks");long expected=0;
+            for(int n=0;n<chunks.length();n++)expected+=chunks.getJSONObject(n).getInt("size")-16L;
+            if(expected!=meta.length||chunks.length()>8)throw new IOException("Summary wire bounds");
+            ByteArrayOutputStream out=new ByteArrayOutputStream((int)meta.length);MessageDigest digest=MessageDigest.getInstance("SHA-256");
+            for(int n=0;n<chunks.length();n++){
+                JSONObject d=chunks.getJSONObject(n);byte[] c=source.read(item,n);
+                if(c.length!=d.getInt("size")||!RelayCrypto.hash(c).equals(d.getString("sha256")))throw new SecurityException("Summary ciphertext");
+                byte[] p=RelayCrypto.decrypt(key,prefix,item.id(),n,c);
+                try{if(out.size()+p.length>meta.length)throw new SecurityException("Summary length");digest.update(p);out.write(p);}finally{Arrays.fill(p,(byte)0);}
+            }
+            if(out.size()!=meta.length||!RelayCrypto.hex(digest.digest()).equals(meta.hash))throw new SecurityException("Summary plaintext hash");
+            byte[] payload=out.toByteArray();SignedStats verified;
+            try{
+                String utf8=java.nio.charset.StandardCharsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT).onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(payload)).toString();
+                JSONObject envelope=new JSONObject(utf8);
+                if(!RelayCrypto.canonical(envelope).equals(utf8))throw new SecurityException("Summary canonical encoding");
+                verified=SignedStats.parse(envelope,reg.ownerId,item.sender.peer,item.sender.kind);
+            }finally{Arrays.fill(payload,(byte)0);}
+            if(!meta.name.equals("obs-stats-"+verified.base.day+".json"))throw new SecurityException("Summary day filename");
+            // Persist or verify the exact safe revision before ACK; no receipt-only shortcut.
+            // Identical/stale summary replay must not corrupt or roll back a newer revision.
+            sink.persist(verified);
+            if(!receipts.isDirectory()&&!receipts.mkdirs())throw new IOException("Summary receipt storage unavailable");
+            File saved=new File(receipts,item.id()+".json");
+            if(saved.exists()){ack.send(item,readReceipt(saved,item,local));return;}
+            File[] files=receipts.listFiles();if(files==null||files.length>=1024)throw new IOException("Summary receipt storage limit");
+            JSONObject signed=receipt(item,local);save(receipts,saved,signed);ack.send(item,signed);
+        }finally{Arrays.fill(key,(byte)0);}
     }
     static void verifyReadback(InputStream input,Meta m)throws Exception{
         if(input==null)throw new IOException("No readback");try(InputStream in=input){MessageDigest digest=MessageDigest.getInstance("SHA-256");byte[] b=new byte[65536];long n=0;int l;while((l=in.read(b))!=-1){if(l==0)continue;n+=l;if(n>m.length)throw new SecurityException("Destination length");digest.update(b,0,l);}if(n!=m.length||!RelayCrypto.hex(digest.digest()).equals(m.hash))throw new SecurityException("Destination readback mismatch");}
