@@ -24,6 +24,82 @@ public static class ObservatoryQADesktop {
     [DllImport("user32")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd,StringBuilder value,int count);
     [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd,StringBuilder value,int count);
+    [DllImport("user32")] static extern bool EnumChildWindows(IntPtr parent, EnumWindowProc callback, IntPtr lParam);
+    [DllImport("user32")] static extern bool IsChild(IntPtr parent,IntPtr child);
+    [DllImport("user32")] static extern IntPtr GetParent(IntPtr hwnd);
+    [DllImport("user32")] static extern int GetDlgCtrlID(IntPtr hwnd);
+    [DllImport("user32",EntryPoint="SendMessageTimeoutW",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern IntPtr SendText(IntPtr hwnd,uint msg,UIntPtr wParam,string value,uint flags,uint timeout,out UIntPtr result);
+    [DllImport("user32",EntryPoint="SendMessageTimeoutW",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern IntPtr ReadText(IntPtr hwnd,uint msg,UIntPtr wParam,StringBuilder value,uint flags,uint timeout,out UIntPtr result);
+    [DllImport("user32",EntryPoint="SendMessageTimeoutW",SetLastError=true)]
+    static extern IntPtr SendControl(IntPtr hwnd,uint msg,UIntPtr wParam,IntPtr lParam,uint flags,uint timeout,out UIntPtr result);
+    static bool OwnedByPid(IntPtr hwnd,int processId){
+        uint pid;return GetWindowThreadProcessId(hwnd,out pid)!=0 && pid==(uint)processId;
+    }
+    static string ClassOf(IntPtr hwnd){
+        var text=new StringBuilder(128);GetClassName(hwnd,text,text.Capacity);return text.ToString();
+    }
+    public class ControlInfo {
+        public IntPtr Handle;
+        public int Id, ParentId;
+        public string ClassName, ParentClass;
+        public bool Visible, Enabled, PathEdit, ConfirmButton;
+    }
+    static bool HasPathAncestor(IntPtr hwnd,IntPtr dialog,int processId){
+        var parent=GetParent(hwnd);
+        for(int i=0;i<16 && parent!=IntPtr.Zero && parent!=dialog;i++){
+            if(!OwnedByPid(parent,processId))return false;
+            if(GetDlgCtrlID(parent)==1148)return true;
+            parent=GetParent(parent);
+        }
+        return false;
+    }
+    static bool IsPathEdit(IntPtr hwnd,IntPtr dialog,int processId){
+        return ClassOf(hwnd)=="Edit" && (GetDlgCtrlID(hwnd)==1148 || HasPathAncestor(hwnd,dialog,processId));
+    }
+    static void RequireDialog(IntPtr dialog,IntPtr main,int processId){
+        if(!OwnedByPid(main,processId)||IsWindowEnabled(main))throw new InvalidOperationException("Main window is not disabled by a modal");
+        var matches=Array.FindAll(GetProcessWindows(processId,main),w=>w.Handle!=main&&w.Visible&&w.Enabled&&w.OwnedByMain&&w.ClassName=="#32770"&&w.Title=="Select Folder");
+        if(matches.Length!=1||matches[0].Handle!=dialog)throw new InvalidOperationException("Folder dialog identity changed");
+    }
+    public static ControlInfo[] GetDialogControls(IntPtr dialog,IntPtr main,int processId){
+        RequireDialog(dialog,main,processId);
+        var list=new List<ControlInfo>();
+        EnumChildWindows(dialog,(hwnd,_)=>{
+            if(!OwnedByPid(hwnd,processId)||!IsChild(dialog,hwnd))return true;
+            var parent=GetParent(hwnd); var cls=ClassOf(hwnd); var id=GetDlgCtrlID(hwnd);
+            list.Add(new ControlInfo{Handle=hwnd,Id=id,ParentId=OwnedByPid(parent,processId)?GetDlgCtrlID(parent):0,ClassName=cls,
+                ParentClass=OwnedByPid(parent,processId)?ClassOf(parent):"",Visible=IsWindowVisible(hwnd),Enabled=IsWindowEnabled(hwnd),
+                PathEdit=IsPathEdit(hwnd,dialog,processId),ConfirmButton=cls=="Button"&&id==1});
+            return list.Count<256;
+        },IntPtr.Zero);
+        return list.ToArray();
+    }
+    static void RequireControl(IntPtr hwnd,IntPtr dialog,IntPtr main,int processId,bool path){
+        var list=GetDialogControls(dialog,main,processId);
+        var candidates=Array.FindAll(list,c=>c.Visible&&c.Enabled&&(path?c.PathEdit:c.ConfirmButton));
+        if(candidates.Length!=1||candidates[0].Handle!=hwnd)throw new InvalidOperationException("Ambiguous or changed exact dialog control");
+    }
+    public static void SetFolderPath(IntPtr edit,IntPtr dialog,IntPtr main,int processId,string value){
+        RequireControl(edit,dialog,main,processId,true);
+        if(value.Length<3||value.Length>2048)throw new ArgumentException("Unexpected synthetic path length");
+        UIntPtr result;
+        if(SendText(edit,0x000C,UIntPtr.Zero,value,0x0003,2000,out result)==IntPtr.Zero||result==UIntPtr.Zero)
+            throw new InvalidOperationException("Exact path control rejected WM_SETTEXT");
+        RequireControl(edit,dialog,main,processId,true);
+        var text=new StringBuilder(4096);
+        if(ReadText(edit,0x000D,(UIntPtr)(uint)text.Capacity,text,0x0003,2000,out result)==IntPtr.Zero||text.ToString()!=value)
+            throw new InvalidOperationException("Exact path control readback did not match synthetic folder");
+    }
+    public static void ConfirmFolder(IntPtr button,IntPtr dialog,IntPtr main,int processId){
+        RequireControl(button,dialog,main,processId,false);
+        UIntPtr result;
+        // BM_CLICK on the exact visible enabled IDOK child, never a global
+        // keystroke or direct dispatch to the application's data model.
+        if(SendControl(button,0x00F5,UIntPtr.Zero,IntPtr.Zero,0x0003,2000,out result)==IntPtr.Zero)
+            throw new InvalidOperationException("Native confirmation control did not accept BM_CLICK");
+    }
     public class WindowInfo {
         public IntPtr Handle, Owner;
         public string ClassName, Title;
@@ -141,20 +217,63 @@ function Write-DialogDiagnostics($dialog) {
 }
 function Find-OwnedFolderDialog {
     $windows=@([ObservatoryQADesktop]::GetProcessWindows($p.Id,$handle))
-    $candidates=@($windows | Where-Object {$_.Handle -ne $handle -and $_.Visible -and $_.ClassName -eq '#32770' -and ($_.OwnedByMain -or $_.Owner -eq [IntPtr]::Zero)})
-    if($candidates.Count -gt 1){throw 'Ambiguous visible folder dialog candidates in launched process.'}
-    if($candidates.Count -eq 1){
-        $candidate=$candidates[0]
-        $el=[Windows.Automation.AutomationElement]::FromHandle($candidate.Handle)
-        Assert-Owned $el
-        # A modal must present an exact expected confirmation button before
-        # the test may interact. This excludes unrelated #32770 dialogs.
-        $ok=Find-Name $el 'Select the local Observatory journal directory'
-        if(-not $ok){$ok=Find-Id $el '1'}
-        if($ok -and $ok.Current.ControlType -eq [Windows.Automation.ControlType]::Button){
-            Write-Host ("Recognized native dialog: class={0}; title={1}; owned_by_main={2}" -f $candidate.ClassName,$candidate.Title,$candidate.OwnedByMain)
-            return $el
-        }
+    $owner=@($windows | Where-Object {$_.Handle -eq $handle -and $_.Visible -and -not $_.Enabled})
+    if($owner.Count -ne 1){return $null}
+    $candidates=@($windows | Where-Object {$_.Handle -ne $handle -and $_.Visible -and $_.Enabled -and $_.ClassName -eq '#32770' -and $_.Title -ceq 'Select Folder' -and $_.OwnedByMain})
+    if($candidates.Count -gt 1){throw 'Ambiguous visible owned Select Folder dialogs in launched process.'}
+    if($candidates.Count -eq 1){return $candidates[0]}
+    return $null
+}
+function Get-RawOwnedElements($dialog) {
+    if(-not $dialog){return}
+    Assert-Owned $dialog
+    $walker=[Windows.Automation.TreeWalker]::RawViewWalker
+    $queue=New-Object 'System.Collections.Generic.Queue[System.Windows.Automation.AutomationElement]'
+    $first=$walker.GetFirstChild($dialog)
+    if($first){$queue.Enqueue($first)}
+    $visited=0
+    while($queue.Count -gt 0 -and $visited -lt 160){
+        $node=$queue.Dequeue();$visited++
+        try {
+            if($node.Current.ProcessId -eq $p.Id){
+                $node
+                $child=$walker.GetFirstChild($node)
+                if($child){$queue.Enqueue($child)}
+            }
+            $next=$walker.GetNextSibling($node)
+            if($next){$queue.Enqueue($next)}
+        } catch [System.Windows.Automation.ElementNotAvailableException] {}
+    }
+}
+function Write-NativeControlDiagnostics([IntPtr]$dialogHandle){
+    Write-Host 'Native owned dialog child metadata (no field values):'
+    foreach($c in @([ObservatoryQADesktop]::GetDialogControls($dialogHandle,$handle,$p.Id)) | Select-Object -First 80){
+        Write-Host ("  class={0}; id={1}; parent_class={2}; parent_id={3}; visible={4}; enabled={5}; path_candidate={6}; confirm_candidate={7}" -f $c.ClassName,$c.Id,$c.ParentClass,$c.ParentId,$c.Visible,$c.Enabled,$c.PathEdit,$c.ConfirmButton)
+    }
+}
+function Find-PathUia($dialog){
+    if(-not $dialog){return $null}
+    $raw=@(Get-RawOwnedElements $dialog)
+    $matches=@($raw | Where-Object {
+        $_.Current.ControlType -in @([Windows.Automation.ControlType]::Edit,[Windows.Automation.ControlType]::ComboBox) -and
+        ($_.Current.AutomationId -eq '1148' -or $_.Current.Name -cin @('Folder:','Folder','File name:','File name'))
+    })
+    foreach($item in $matches){
+        $pattern=$null
+        if($item.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$pattern) -and -not $pattern.Current.IsReadOnly){return $item}
+    }
+    return $null
+}
+function Find-ConfirmUia($dialog){
+    if(-not $dialog){return $null}
+    $raw=@(Get-RawOwnedElements $dialog)
+    $matches=@($raw | Where-Object {
+        $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $_.Current.IsEnabled -and
+        ($_.Current.AutomationId -eq '1' -or $_.Current.Name -cin @('Select the local Observatory journal directory','Select Folder'))
+    })
+    foreach($item in $matches){
+        $pattern=$null
+        if($item.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern,[ref]$pattern)){return $item}
     }
     return $null
 }
@@ -241,37 +360,79 @@ try {
         }
         throw
     }
-    Assert-Owned $dialog
+    # Native window identity is independent from UIA provider success.
+    $dialogHandle=$dialog.Handle
+    Write-Host ("Recognized real owned modal: class={0}; title={1}; owned_by_main={2}; main_disabled=True" -f $dialog.ClassName,$dialog.Title,$dialog.OwnedByMain)
+    Pass 'Actual native Select Folder modal identified by Win32 ownership'
+    $dialogUia=$null
     try {
-      $field=Wait-Until 'folder-picker path edit' {
-        $entry=Find-Id $dialog '1148'
-        if ($entry) {
-          $editType=[Windows.Automation.ControlType]::Edit
-          if($entry.Current.ControlType -eq $editType){return $entry}
-          $inside=$entry.FindFirst([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,$editType))
-          if($inside){return $inside}
-        }
-        foreach($name in @('Folder:','Folder','File name:','File name')) {
-            $entry=Find-Name $dialog $name
-            if ($entry -and $entry.Current.ControlType -eq [Windows.Automation.ControlType]::Edit) {return $entry}
-        }
-      }
-    } catch {Write-DialogDiagnostics $dialog;throw}
-    Assert-Owned $field
-    $value=$null
-    if (-not $field.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$value) -or $value.Current.IsReadOnly) {
-        throw 'Native dialog path field is not editable by UIA.'
+        $dialogUia=[Windows.Automation.AutomationElement]::FromHandle($dialogHandle)
+        Assert-Owned $dialogUia
+    } catch {
+        $dialogUia=$null
+        Write-Host 'Folder dialog UIA provider unavailable; exact Win32 control fallback eligible.'
     }
-    $value.SetValue($journal)
-    $select=Wait-Until 'folder-picker confirmation button' {
-        $entry=Find-Id $dialog '1'
-        if ($entry -and $entry.Current.ControlType -eq [Windows.Automation.ControlType]::Button) {return $entry}
-        foreach($name in @('Select the local Observatory journal directory','Select Folder','Open')) {
-            $entry=Find-Name $dialog $name
-            if ($entry -and $entry.Current.ControlType -eq [Windows.Automation.ControlType]::Button) {return $entry}
+    Write-NativeControlDiagnostics $dialogHandle
+    if($dialogUia){
+        try {Write-DialogDiagnostics $dialogUia} catch {Write-Host 'Dialog ControlView diagnostic unavailable.'}
+        try {
+            Write-Host 'Bounded RawView dialog controls (types and IDs only):'
+            foreach($node in @(Get-RawOwnedElements $dialogUia) | Select-Object -First 48){
+                Write-Host ("  type={0}; id={1}; class={2}" -f $node.Current.ControlType.ProgrammaticName,$node.Current.AutomationId,$node.Current.ClassName)
+            }
+        } catch {Write-Host 'Dialog RawView diagnostic unavailable.'}
+    }
+    $pathEntered=$false
+    $pathMethod=$null
+    $confirmMethod=$null
+    $field=$null
+    if($dialogUia){
+        try {$field=Find-PathUia $dialogUia} catch {Write-Host 'Dialog UIA path control unavailable.'}
+        if($field){
+            Assert-Owned $field
+            $value=$null
+            if($field.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$value) -and -not $value.Current.IsReadOnly){
+                try {
+                    $value.SetValue($journal)
+                    if($value.Current.Value -ceq $journal){$pathEntered=$true;$pathMethod='uia-value';Write-Host 'Synthetic folder path entered and read back using UIA ValuePattern.'}
+                } catch {Write-Host 'UIA ValuePattern failed; exact native path control fallback eligible.'}
+            }
         }
     }
-    Invoke-Control $select
+    if(-not $pathEntered){
+        $nativeEdit=Wait-Until 'unique exact native folder-path Edit child' {
+            $matches=@([ObservatoryQADesktop]::GetDialogControls($dialogHandle,$handle,$p.Id) | Where-Object {$_.Visible -and $_.Enabled -and $_.PathEdit})
+            if($matches.Count -gt 1){throw 'Ambiguous native folder path Edit children.'}
+            if($matches.Count -eq 1){return $matches[0]}
+        } 10
+        [ObservatoryQADesktop]::SetFolderPath($nativeEdit.Handle,$dialogHandle,$handle,$p.Id,$journal)
+    $pathMethod='win32-edit';Write-Host 'Synthetic folder path entered and read back using exact native Edit child.'
+    }
+    $select=$null
+    if($dialogUia){
+        try {$select=Find-ConfirmUia $dialogUia} catch {Write-Host 'Dialog UIA confirm control unavailable.'}
+    }
+    if($select){
+        Invoke-Control $select
+        $confirmMethod='uia-invoke';Write-Host 'Confirmed actual native folder picker through UIA Invoke.'
+    } else {
+        $nativeButton=Wait-Until 'unique exact native IDOK button' {
+            $matches=@([ObservatoryQADesktop]::GetDialogControls($dialogHandle,$handle,$p.Id) | Where-Object {$_.Visible -and $_.Enabled -and $_.ConfirmButton})
+            if($matches.Count -gt 1){throw 'Ambiguous native IDOK buttons.'}
+            if($matches.Count -eq 1){return $matches[0]}
+        } 10
+        [ObservatoryQADesktop]::ConfirmFolder($nativeButton.Handle,$dialogHandle,$handle,$p.Id)
+        $confirmMethod='win32-idok-bm-click';Write-Host 'Confirmed actual native folder picker through exact IDOK button BM_CLICK.'
+    }
+    try {
+        $null=Wait-Until 'native folder dialog closed and main window enabled' {
+            $windows=@([ObservatoryQADesktop]::GetProcessWindows($p.Id,$handle))
+            $modal=@($windows | Where-Object {$_.Handle -eq $dialogHandle -and $_.Visible})
+            $ready=@($windows | Where-Object {$_.Handle -eq $handle -and $_.Visible -and $_.Enabled})
+            return ($modal.Count -eq 0 -and $ready.Count -eq 1)
+        } 15
+        Pass 'Actual native folder modal closed; main window reenabled'
+    } catch {Write-WindowDiagnostics;throw}
     Expect-Name 'Active: 0h 03m'
     Expect-Name 'Observed: 0h 04m'
     Expect-Name ('CPU '+[char]0x00B7+' last: 12.5%')
@@ -296,7 +457,7 @@ try {
     if (-not $p.CloseMainWindow()) {throw 'Actual window did not accept close request.'}
     if (-not $p.WaitForExit(5000)) {throw 'Actual executable did not exit cleanly.'}
     Pass 'Actual window closed cleanly'
-    $report=[ordered]@{kind='hosted-windows-native-uia';status='passed';fixture='synthetic-only';exe_sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant();source_tree=$manifest.tree;checks=@($checks.ToArray());physical_hardware_verified=$false} | ConvertTo-Json -Depth 4
+    $report=[ordered]@{kind='hosted-windows-native-uia-win32-controls';status='passed';fixture='synthetic-only';picker_path_method=$pathMethod;picker_confirm_method=$confirmMethod;exe_sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant();source_tree=$manifest.tree;checks=@($checks.ToArray());physical_hardware_verified=$false} | ConvertTo-Json -Depth 4
     [IO.File]::WriteAllText((Join-Path $package 'native-executable-qa.json'),$report,(New-Object Text.UTF8Encoding($false)))
     $manifest | Add-Member -NotePropertyName hosted_native_gui_verified -NotePropertyValue $true -Force
     $manifestJson=$manifest | ConvertTo-Json -Depth 8
