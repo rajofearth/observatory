@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "release_type": "synthetic physical QA only, local tag; not production",
+  "release_tag": "v0.5.1-relay-physicalqa.1",
+  "verified_date": "2026-12-29",
+  "timezone": "Asia/Kolkata",
+  "device": "Android test device",
+  "host": "Private test host",
+  "public_upstream": {
+    "repository": "https://github.com/rajofearth/observatory",
+    "main_commit": "b14d74bd0ac379a32310918c6ed95eb0c28ccf3e",
+    "release_v0.5.1_commit": "6b1a3f3331ca7c4cec56e82f1f0831545a0df15f"
+  },
+  "frozen_product_commit": "5b35531f30400627789b434be0e79d974fc9c060",
+  "physical_overlay_commit": "c9540d8e189cda059c6fdeeb1fd7ec1bb9fe15b7",
+  "overlay_sha256": "060ecb4072209e020c09a2d62d56d786a2c06754a9c3c53e6aa95136a3dd4c49",
+  "android_manifest_source_sha256": "99967ae31dd8d72f67a3a7714dc39102d2c3e0b76e788d76841bf9164c1c0c0f",
+  "apk_binary_manifest_sha256": "17d894d23f3fbc90cd2d5588267e32100f2299d3fde251bd6d3fdb5f8b9d49c1",
+  "apk": {
+    "name": "Observatory-Relay-PhysicalQA.apk",
+    "bytes": 336666,
+    "sha256": "1ed93cb1ec3533b9535c71a9b84b6fb19a8a0c3481a4468c10b225b249d28287",
+    "package": "dev.observatory.probe.unified.physicalqa",
+    "version_code": 1,
+    "version_name": "0.5.1-relay-physicalqa",
+    "signer_certificate_sha256": "1c33ff55eb8a6e27ef12677744afe402c6421ac4e8729fe86b7329f5bacc4347",
+    "min_sdk": 29,
+    "target_sdk": 30,
+    "declared_permissions": [
+      "android.permission.INTERNET"
+    ],
+    "library_file_id": "private-evidence-not-distributed"
+  },
+  "tests": [
+    {
+      "direction": "Android to Windows",
+      "bytes": 1048673,
+      "plaintext_sha256": "732efd89f6b3d616c63d4ee983c74c1d44c6261e8886104fcd1daf595c2fed4c",
+      "transfer_id": "ebc4b6d2-e841-4f7c-907c-f493abcbebaa",
+      "status": "PASS",
+      "verified": "exact host bytes, signed recipient ACK, Android sender receipt UI verified"
+    },
+    {
+      "direction": "Windows to Android",
+      "bytes": 1048699,
+      "plaintext_sha256": "d27405e3471456f19566b7f4e822be7ffe17c6efc3c0e527ae5b71dbe7e9897c",
+      "transfer_id": "b51f0815-1d45-4e84-8c6c-085b22d0c9ad",
+      "status": "PASS",
+      "verified": "actual Android SAF dedicated folder, fsync/readback, independent SHA256/size, Windows sender receipt verified"
+    }
+  ],
+  "evidence_library_file_id": "private-evidence-not-distributed",
+  "limitations": [
+    "No production enrollment or live public network from handset in this test",
+    "No personal data, production signing key, collector permissions or original app used",
+    "No automatic background, LAN/mesh or production deployment claims",
+    "Original APK artifact is exact; rebuilding with another disposable QA signer generates different APK digest"
+  ],
+  "cleanup": "QA app stopped, own temporary reverse port removed; phone released. Dedicated synthetic app/folder retained for inspection; no other app or data touched."
+}
