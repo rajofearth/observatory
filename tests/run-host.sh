@@ -28,6 +28,10 @@ CXX="${CXX:-g++}"
 "$T/pc-share-ui"
 "$CXX" -std=c++17 -O2 tests/pc_share_response_test.cpp -o "$T/pc-share-response"
 "$T/pc-share-response"
+"$CXX" -std=c++17 -O2 tests/journal_ui_model_test.cpp -ldl -o "$T/journal-ui-model"
+"$T/journal-ui-model"
+"$CXX" -std=c++17 -O2 tests/journal_ui_response_test.cpp -ldl -o "$T/journal-ui-response"
+"$T/journal-ui-response"
 if [ -n "${OBS_NATIVE_RELAY_ROOT:-}" ]; then
  R="$OBS_NATIVE_RELAY_ROOT"
  "$CXX" -std=c++17 -O2 -DOBSRELAY_TEST_FIXTURE -I"$R/include" tests/media_java_cross.cpp "$R/src/encoding.cpp" "$R/src/crypto_openssl_test.cpp" -lcrypto -o "$T/media-cross"
@@ -49,6 +53,8 @@ if [ -n "${OBS_NATIVE_RELAY_ROOT:-}" ]; then
  "$T/stats-request-vectors" | "$T/worker-accept" 6
  "$CXX" -std=c++17 -O2 tests/pc_share_request_vectors.cpp -o "$T/pc-share-request-vectors"
  "$T/pc-share-request-vectors" | "$T/worker-accept" 4
+ "$CXX" -std=c++17 -O2 tests/journal_ui_request_vectors.cpp -ldl -o "$T/journal-ui-vectors"
+ "$T/journal-ui-vectors" | "$T/worker-accept" 6
  for test in paired_stats_test stats_java_cross; do
   "$CXX" -std=c++17 -O2 -DOBSRELAY_TEST_FIXTURE -I"$R/include" "tests/$test.cpp" "$R/src/encoding.cpp" "$R/src/crypto_openssl_test.cpp" -lcrypto -ldl -o "$T/$test"
  done
