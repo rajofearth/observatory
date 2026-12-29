@@ -32,6 +32,10 @@ CXX="${CXX:-g++}"
 "$T/journal-ui-model"
 "$CXX" -std=c++17 -O2 tests/journal_ui_response_test.cpp -ldl -o "$T/journal-ui-response"
 "$T/journal-ui-response"
+if [ -f tests/fixtures/journal-actual-ui-metadata.json ]; then
+ "$CXX" -std=c++17 -O2 tests/journal_actual_response_test.cpp -ldl -o "$T/journal-actual-response"
+ "$T/journal-actual-response" tests/fixtures/journal-actual-ui-metadata.json
+fi
 if [ -n "${OBS_NATIVE_RELAY_ROOT:-}" ]; then
  R="$OBS_NATIVE_RELAY_ROOT"
  "$CXX" -std=c++17 -O2 -DOBSRELAY_TEST_FIXTURE -I"$R/include" tests/media_java_cross.cpp "$R/src/encoding.cpp" "$R/src/crypto_openssl_test.cpp" -lcrypto -o "$T/media-cross"
