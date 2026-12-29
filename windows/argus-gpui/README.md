@@ -1,0 +1,15 @@
+# Experimental Observatory native GPUI shell
+
+This is the build recipe for our isolated adaptation of [Argus](https://github.com/Ray-lea/Argus), pinned at `f0cda7251b279cfd0b834b9e2bd7defce933efb6`. The source patches retain upstream GPUI Kit, vendor Windows platform and D3D11 renderer, original license and third-party notices, and only add Observatory's own Windows journal UI/bridge. AGPL-3.0-or-later applies to the adapted shell. Original Argus source and notices are preserved; exact source is assembled from the pinned repository and provided patch. The existing Observatory collectors are not modified, stopped or replaced.
+
+Windows PowerShell using Git, Rustup, Visual Studio C++ tools and Windows SDK (fxc.exe required):
+
+```powershell
+.\windows\argus-gpui\Prepare-Source.ps1 -SourceDirectory .\argus-observatory-source
+.\windows\argus-gpui\Build.ps1 -Architecture x64 -SourceDirectory .\argus-observatory-source -OutputDirectory .\argus-observatory-x64
+# Alternatively -Architecture arm64, with ARM64 MSVC tools installed.
+```
+
+Launch `Observatory.exe` from the separate output folder. Choose only an authorized local journal directory, or specify an absolute journal directory and civil date as command-line arguments. Native visual verification and before/after performance comparison are still pending. The helper filename containing "arm64" is a temporary application-contract name; the build verifies that *all* packaged executable PE headers match the requested architecture. No auto startup, network upload, recorder controls or updates. The CI workflow is manual-only, no deployment, no credentials, builds artifacts on clean Windows. A successful CI build is not physical runtime verification.
+
+Scope: overview, application activity, recorded timeline, local source picker, day navigator, real missing/error states; the legacy Phone/Media/Audio/Relay views, recording and transcription UX are not ported. Keep the old frontend/collector working until these gates pass.
