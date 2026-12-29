@@ -32,7 +32,6 @@
   <intent-filter><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
  </activity>
  <service android:name="dev.observatory.probe.AudioJournalService" android:exported="false" android:foregroundServiceType="microphone"/>
- <service android:name="dev.observatory.probe.AudioSyncJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
  <service android:name="dev.observatory.probe.MotionService" android:exported="false" android:foregroundServiceType="location"/>
  <receiver android:name="dev.observatory.probe.BootReceiver" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>
  <service android:name="dev.observatory.probe.UpdateCheckJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>

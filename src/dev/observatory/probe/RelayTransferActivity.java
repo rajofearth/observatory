@@ -51,9 +51,12 @@ public final class RelayTransferActivity extends Activity {
         for(RelayFileQueue.Transfer t:queue){LinearLayout card=ui.card(body,8);RelayRegistry.Device peer=registry==null?null:registry.devices.get(t.to());
             ui.add(card,ui.text(peer==null?"Paired device":peer.peer.name,16,ui.ink,true),0);
             boolean accepted=peer!=null&&RelayFileQueue.verifiedReceipt(t,peer.peer);
-            ui.add(card,ui.text(("stats".equals(t.manifest.optString("kind"))?"Day summary · ":"")+DeviceUi.size(t.ciphertextBytes())+" · "+(accepted?(t.payloadRemoved()?"Verified receipt · local copy removed":"Verified receipt"):t.committed()?"Awaiting recipient":"Queued locally"),13,ui.muted,false),6);
+            ui.add(card,ui.text(("stats".equals(t.manifest.optString("kind"))?"Day summary · ":"audio".equals(t.manifest.optString("kind"))?"Journal segment · ":"")+DeviceUi.size(t.ciphertextBytes())+" · "+(accepted?(t.payloadRemoved()?"Verified receipt · local copy removed":"Verified receipt"):t.audioCancelled()?"Journal delivery paused":t.committed()?"Awaiting recipient":"Queued locally"),13,ui.muted,false),6);
             if(accepted&&!t.payloadRemoved()){Button remove=ui.button("Remove encrypted copy",false,()->removeCopy(t));remove.setEnabled(!busy);ui.add(card,remove,8);}
-            if(!accepted){Button go=ui.button(t.committed()?"Check receipt":"Retry transfer",true,()->retry(t));go.setEnabled(connected&&!busy);ui.add(card,go,8);}
+            if(!accepted){
+                if("audio".equals(t.manifest.optString("kind"))){Button pause=ui.button(t.audioCancelled()?"Resume journal delivery":"Pause journal delivery",false,()->toggleAudio(t));pause.setEnabled(!busy);ui.add(card,pause,6);}
+                Button go=ui.button(t.committed()?"Check receipt":"Retry transfer",true,()->retry(t));go.setEnabled(connected&&!busy&&!t.audioCancelled());ui.add(card,go,8);}
+
         }
         LinearLayout incoming=ui.card(body,16);ui.add(incoming,ui.text("Incoming",18,ui.ink,true),0);
         Button check=ui.button("Check incoming files",connected,()->refreshInbox());check.setEnabled(connected&&!busy);ui.add(incoming,check,8);
@@ -61,6 +64,11 @@ public final class RelayTransferActivity extends Activity {
         else if(inbox.isEmpty())ui.add(incoming,ui.text(inboxChecked?"No verified incoming files in current page.":"Check for files from approved devices.",13,ui.muted,false),8);
         for(Incoming x:inbox){LinearLayout row=ui.card(body,8);ui.add(row,ui.text(x.meta.name,16,ui.ink,true),0);ui.add(row,ui.text(x.item.sender.peer.name+" · "+DeviceUi.size(x.meta.length),13,ui.muted,false),6);
             boolean hasReceipt=new File(new File(getFilesDir(),"device-incoming-receipts"),x.item.id()+".json").isFile();Button save=ui.button(hasReceipt?"Retry signed receipt":"Save to folder",true,()->{if(hasReceipt)receive(x,null);else choose(x);});save.setEnabled(connected&&!busy);ui.add(row,save,8);}
+    }
+    private void toggleAudio(RelayFileQueue.Transfer t){
+        if(busy)return;boolean paused=t.audioCancelled();new AlertDialog.Builder(this).setTitle(paused?"Resume journal delivery?":"Pause journal delivery?")
+          .setMessage(paused?"Allows this encrypted copy to be retried explicitly. It does not start a background upload.":"Stops future retries on this phone. It cannot recall a copy already uploaded or delivered.")
+          .setNegativeButton("Cancel",null).setPositiveButton(paused?"Resume":"Pause",(d,w)->{busy=true;worker.submit(()->{String result;try{if(paused)RelayFileQueue.resumeAudio(t);else RelayFileQueue.cancelAudio(t);result=paused?"Journal transfer can be retried.":"Journal transfer paused.";}catch(Exception e){result="Could not change journal transfer state.";}final String m=result;runOnUiThread(()->{if(alive){busy=false;show(m);reload();}});});}).show();
     }
     private void removeCopy(RelayFileQueue.Transfer t){
         if(busy)return;new AlertDialog.Builder(this).setTitle("Remove encrypted copy?").setMessage("The recipient's signed receipt is verified. Remove this phone's encrypted transfer copy only; keep the original file, recipient copy and signed receipt.")
@@ -75,7 +83,7 @@ public final class RelayTransferActivity extends Activity {
     }
     private void refreshInbox(){
         if(busy||!connected)return;busy=true;show("Checking authenticated inbox…");render();
-        worker.submit(()->{List<Incoming> rows=new ArrayList<>();String status;try{Connection c=connection();for(RelayIncoming.Item i:c.inbox())if("file".equals(i.manifest.getString("kind"))){RelayIncoming.Meta m=c.metadata(i);if(!MediaBrowseProtocol.MIME.equals(m.mime)&&!StatsExportProtocol.MIME.equals(m.mime))rows.add(new Incoming(i,m));}status=rows.isEmpty()?"No incoming files.":rows.size()+" verified incoming file(s).";}
+        worker.submit(()->{List<Incoming> rows=new ArrayList<>();String status;try{Connection c=connection();for(RelayIncoming.Item i:c.inbox())if("file".equals(i.manifest.getString("kind"))){RelayIncoming.Meta m=c.metadata(i);if(!MediaBrowseProtocol.MIME.equals(m.mime)&&!StatsExportProtocol.MIME.equals(m.mime)&&!AudioJournalProtocol.MIME.equals(m.mime))rows.add(new Incoming(i,m));}status=rows.isEmpty()?"No incoming files.":rows.size()+" verified incoming file(s).";}
             catch(Exception e){status="Inbox unavailable. No files downloaded.";rows.clear();}
             final List<Incoming> data=rows;final String m=status;runOnUiThread(()->{if(!alive)return;inbox=data;inboxChecked=true;busy=false;show(m);render();});});
     }

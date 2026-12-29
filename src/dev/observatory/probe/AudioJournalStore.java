@@ -43,6 +43,10 @@ final class AudioJournalStore {
             g.generateKey();
         }return (SecretKey)ks.getKey(WRAP_KEY,null);
     }
+    static void markLocalCapture(Context c,String id,String sessionId,int index)throws Exception{
+        if(!AudioJournalProtocol.id(id)||!AudioJournalProtocol.id(sessionId)||index<0||index>4095)throw new IOException("Invalid capture metadata");
+        writeMeta(c,id,new JSONObject().put("transient_stream",false).put("session_id",sessionId).put("segment_index",index).put("queued",false).put("sync_state","capturing").put("timezone",TimeZone.getDefault().getID()));
+    }
     static void markTransientCapture(Context c,String id,String sessionId,int index)throws Exception{writeMeta(c,id,new JSONObject().put("transient_stream",true).put("session_id",sessionId).put("segment_index",index).put("queued",false).put("sync_state","capturing"));}
     static void checkKey()throws Exception{if(wrapKey()==null)throw new GeneralSecurityException("No journal key");}
     static JournalCipher.KeyEnvelope localEnvelope(Context c){
@@ -73,6 +77,7 @@ final class AudioJournalStore {
     static void protect(Context c,String id,long duration,boolean approvedForUpload,boolean transientStream,String sessionId,int index)throws Exception{
         File raw=file(c,id,".capture"),archive=file(c,id,".oaj"),temp=file(c,id,".oaj.tmp");
         if(archive.exists())throw new IOException("Already saved");
+        JSONObject captureMeta=readMeta(c,id);String zone=captureMeta.optString("timezone",TimeZone.getDefault().getID());
         if(raw.length()==0||raw.length()>JournalCipher.MAX_AUDIO||duration<=0)throw new IOException("Invalid recording");
         try{
             try(InputStream in=new BufferedInputStream(new FileInputStream(raw));FileOutputStream fos=new FileOutputStream(temp);BufferedOutputStream out=new BufferedOutputStream(fos)){
@@ -80,12 +85,17 @@ final class AudioJournalStore {
             }
             if(!temp.renameTo(archive))throw new IOException("Could not commit recording");
             JSONObject meta=new JSONObject().put("duration_ms",duration)
-                .put("local_day",new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.ROOT).format(new Date(Long.parseLong(id.substring(0,13)))))
-                .put("timezone",TimeZone.getDefault().getID())
+                .put("local_day",AudioJournalProtocol.day(Long.parseLong(id.substring(0,13)),zone))
+                .put("timezone",zone)
                 .put("sync_state",approvedForUpload?"queued":"local").put("queued",approvedForUpload)
                 .put("transient_stream",transientStream).put("session_id",sessionId).put("segment_index",index);
-            try{writeMeta(c,id,meta);}finally{if(!raw.delete())throw new IOException("Protected but private staging cleanup failed");}
+            writeMeta(c,id,meta);syncDirectory(dir(c));
+            if(!raw.delete())throw new IOException("Protected but private staging cleanup failed");
         }finally{if(temp.exists())temp.delete();}
+    }
+    private static void syncDirectory(File dir)throws Exception{
+        java.io.FileDescriptor fd=android.system.Os.open(dir.getAbsolutePath(),android.system.OsConstants.O_RDONLY,0);
+        try{android.system.Os.fsync(fd);}finally{android.system.Os.close(fd);}
     }
     private static void writeMeta(Context c,String id,JSONObject meta)throws Exception{
         File f=file(c,id,".json"),tmp=file(c,id,".json.tmp");
@@ -119,6 +129,33 @@ final class AudioJournalStore {
         try(InputStream in=new BufferedInputStream(new FileInputStream(archive))){
             JournalCipher.decrypt(in,destination,localEnvelope(c));
         }
+    }
+    /** Fully authenticate the bounded protected clip in memory; no plaintext export file. */
+    static byte[] readForPaired(Context c,String id)throws Exception{
+        JSONObject m=readMeta(c,id);long duration=m.optLong("duration_ms",0);
+        if(duration<1||duration>120000||m.optBoolean("queued",false))throw new IOException("Clip not eligible for paired delivery");
+        File archive=file(c,id,".oaj");if(!archive.isFile()||archive.length()>AudioJournalProtocol.MAX_AUDIO+8192+4096)throw new IOException("Protected clip exceeds paired limit");
+        class WipeBuffer extends ByteArrayOutputStream{WipeBuffer(int n){super(n);}void wipe(){Arrays.fill(buf,(byte)0);reset();}}
+        WipeBuffer bytes=new WipeBuffer((int)Math.min(archive.length(),AudioJournalProtocol.MAX_AUDIO));
+        OutputStream bounded=new OutputStream(){public void write(int b)throws IOException{if(bytes.size()>=AudioJournalProtocol.MAX_AUDIO)throw new IOException("Clip limit");bytes.write(b);}public void write(byte[] b,int off,int n)throws IOException{if(n>AudioJournalProtocol.MAX_AUDIO-bytes.size())throw new IOException("Clip limit");bytes.write(b,off,n);}};
+        try{
+            try(InputStream in=new BufferedInputStream(new FileInputStream(archive))){long size=JournalCipher.decrypt(in,bounded,localEnvelope(c));if(size<1||size!=bytes.size())throw new IOException("Clip verification failed");}
+            byte[] data=bytes.toByteArray();try{verifyPairedFormat(data);return data;}catch(Exception bad){Arrays.fill(data,(byte)0);throw bad;}
+        }finally{bytes.wipe();}
+    }
+    /** Verify actual finalized AAC track metadata, not just requested encoder settings. */
+    private static void verifyPairedFormat(byte[] data)throws Exception{
+        android.media.MediaExtractor extractor=new android.media.MediaExtractor();
+        android.media.MediaDataSource source=new android.media.MediaDataSource(){
+            public long getSize(){return data.length;}
+            public int readAt(long p,byte[] buffer,int offset,int length){if(p<0||p>=data.length)return -1;int n=(int)Math.min(length,data.length-p);System.arraycopy(data,(int)p,buffer,offset,n);return n;}
+            public void close(){}
+        };
+        try{
+            extractor.setDataSource(source);if(extractor.getTrackCount()!=1)throw new IOException("Expected one audio track");
+            android.media.MediaFormat f=extractor.getTrackFormat(0);
+            if(!"audio/mp4a-latm".equals(f.getString(android.media.MediaFormat.KEY_MIME))||f.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)!=24000||f.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)!=1)throw new IOException("Clip format incompatible with paired journal");
+        }catch(RuntimeException e){throw new IOException("Could not verify AAC metadata",e);}finally{extractor.release();source.close();}
     }
     /** Produces ciphertext only, wrapped for a separately configured owner-reader key.
      * No network operations or credentials belong to the recorder or this class. */

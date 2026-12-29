@@ -19,7 +19,14 @@ final class RelayFileQueue {
         boolean accepted(){return new File(dir,"receipt.json").isFile();}
         boolean payloadRemoved(){return new File(dir,"payload-removed").isFile();}
         boolean committed(){return new File(dir,"committed").isFile();}
+        boolean audioCancelled(){return new File(dir,"audio-cancelled").isFile();}
         byte[] chunk(int i)throws IOException{return read(new File(dir,i+".bin"),RelayCrypto.CHUNK+16);}
+        String audioClip()throws Exception{
+            File f=new File(dir,"audio-purpose.json");if(!f.exists())return null;
+            JSONObject j=new JSONObject(new String(read(f,4096),java.nio.charset.StandardCharsets.UTF_8));RelayPairing.exact(j,"clip_id","recipient_id");
+            if(!AudioJournalProtocol.id(j.getString("clip_id"))||!to().equals(j.getString("recipient_id"))||!"audio".equals(manifest.getString("kind")))throw new SecurityException("Audio purpose marker");
+            return j.getString("clip_id");
+        }
         JSONObject mediaPurpose()throws Exception{File f=new File(dir,"media-purpose.json");if(!f.exists())return null;JSONObject j=new JSONObject(new String(read(f,4096),java.nio.charset.StandardCharsets.UTF_8));RelayPairing.exact(j,"scope","expires_ms");if(!RelayCrypto.uuid(j.getString("scope"))||j.getLong("expires_ms")<=0)throw new SecurityException("Invalid media marker");return j;}
     }
     static String name(String value){
@@ -40,11 +47,17 @@ final class RelayFileQueue {
     private static void remove(File dir){File[] a=dir.listFiles();if(a!=null)for(File f:a)if(f.isFile())f.delete();dir.delete();}
     private static long spool(File root){long n=0;File[] dirs=root.listFiles();if(dirs!=null)for(File dir:dirs){File[] files=dir.listFiles();if(files!=null)for(File f:files)n+=f.length();}return n;}
     static synchronized Transfer stage(File root,InputStream source,String name,String mime,String kind,RelayCrypto.Identity from,RelayCrypto.Peer to,Progress progress)throws Exception{
+        if("audio".equals(kind)||AudioJournalProtocol.MIME.equals(mime))throw new SecurityException("Use dedicated journal staging");
         return stageWithPurpose(root,source,name,mime,kind,from,to,progress,null);
     }
     static synchronized Transfer stageMedia(File root,InputStream source,String name,RelayCrypto.Identity from,RelayCrypto.Peer to,String scope,long expires)throws Exception{
         if(!RelayCrypto.uuid(scope)||expires<=System.currentTimeMillis())throw new SecurityException("Media scope expired");
         return stageWithPurpose(root,source,name,MediaBrowseProtocol.MIME,"file",from,to,null,new JSONObject().put("scope",scope).put("expires_ms",expires));
+    }
+    static synchronized Transfer stageAudio(File root,byte[] frame,String clip,RelayCrypto.Identity from,RelayCrypto.Peer to)throws Exception{
+        String name=AudioJournalProtocol.filename(clip);AudioJournalProtocol.verified(frame,from.peer,to,name);
+        for(Transfer previous:list(root))if(to.id.equals(previous.to())&&clip.equals(previous.audioClip()))return previous;
+        return stageWithPurpose(root,new ByteArrayInputStream(frame),name,AudioJournalProtocol.MIME,"audio",from,to,null,new JSONObject().put("clip_id",clip).put("recipient_id",to.id));
     }
     private static Transfer stageWithPurpose(File root,InputStream source,String name,String mime,String kind,RelayCrypto.Identity from,RelayCrypto.Peer to,Progress progress,JSONObject purpose)throws Exception{
         if("stats".equals(kind)!=StatsExportProtocol.MIME.equals(mime))throw new SecurityException("Reserved summary kind/MIME");
@@ -67,7 +80,7 @@ final class RelayFileQueue {
             JSONObject manifest=RelayCrypto.manifest(id,from.peer,to,kind,System.currentTimeMillis(),ephemeral.getPublic(),prefix,encryptedMeta,chunks);
             String signature=RelayCrypto.sign(from.signing.getPrivate(),"OBS1-MANIFEST",manifest);
             write(new File(partial,"manifest.json"),RelayCrypto.bytes(RelayCrypto.canonical(manifest)));write(new File(partial,"manifest.sig"),RelayCrypto.bytes(signature));
-            if(purpose!=null)write(new File(partial,"media-purpose.json"),RelayCrypto.bytes(RelayCrypto.canonical(purpose)));
+            if(purpose!=null)write(new File(partial,"audio".equals(kind)?"audio-purpose.json":"media-purpose.json"),RelayCrypto.bytes(RelayCrypto.canonical(purpose)));
             Files.move(partial.toPath(),finalDir.toPath(),StandardCopyOption.ATOMIC_MOVE);done=true;
             return new Transfer(finalDir,manifest,signature);
         }finally{Arrays.fill(key,(byte)0);if(!done)remove(partial);}
@@ -94,6 +107,8 @@ final class RelayFileQueue {
         }
         transport.commit(t.id());write(new File(t.dir,"committed"),RelayCrypto.bytes("committed"));
     }
+    static synchronized void cancelAudio(Transfer t)throws Exception{if(t.audioClip()==null||t.accepted())throw new SecurityException("No pending journal transfer");write(new File(t.dir,"audio-cancelled"),RelayCrypto.bytes("cancelled"));}
+    static synchronized void resumeAudio(Transfer t)throws Exception{if(t.audioClip()==null||t.accepted())throw new SecurityException("No pending journal transfer");File m=new File(t.dir,"audio-cancelled");if(m.exists()&&!m.delete())throw new IOException("Could not resume");}
     static void markCommitted(Transfer t)throws IOException{write(new File(t.dir,"committed"),RelayCrypto.bytes("committed"));}
     static boolean verifiedReceipt(Transfer t,RelayCrypto.Peer peer){
         if(!t.accepted()||peer==null)return false;
