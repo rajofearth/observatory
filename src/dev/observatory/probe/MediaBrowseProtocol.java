@@ -39,7 +39,7 @@ final class MediaBrowseProtocol {
         if(integer(d,"v")!=1||!RelayCrypto.uuid(d.getString("id"))||!RelayCrypto.uuid(d.getString("scope"))||!sender.id.equals(d.getString("from"))||!recipient.peer.id.equals(d.getString("to"))||!sender.identity.equals(recipient.peer.identity)||issued<=0||issued>now+SKEW||expires<=now||expires<=issued||expires-issued>("grant".equals(type)?GRANT_MS:REQUEST_MS)||!RelayCrypto.verify(sender.signing,"OBS1-MEDIA",d,envelope.getString("signature")))throw new SecurityException("Invalid signed media control");
         if("request".equals(type)){RelayPairing.exact(d,"v","type","id","scope","from","to","issued_ms","expires_ms","op","args");requestArgs(d.getString("op"),d.getJSONObject("args"));}
         else if("grant".equals(type)){RelayPairing.exact(d,"v","type","id","scope","from","to","issued_ms","expires_ms","label","ops","max_page","max_thumbnail_bytes","max_range_bytes");Set<String> ops=new HashSet<>();JSONArray a=d.getJSONArray("ops");for(int i=0;i<a.length();i++)if(!ops.add(a.getString(i)))throw new SecurityException("Duplicate scope");new Grant(d.getString("scope"),sender.id,recipient.peer.id,d.getString("label"),issued,expires,ops);if(d.getInt("max_page")!=MAX_PAGE||d.getInt("max_thumbnail_bytes")!=MAX_THUMB||d.getInt("max_range_bytes")!=MAX_RANGE)throw new SecurityException("Unsupported limits");}
-        else if("response".equals(type)){RelayPairing.exact(d,"v","type","id","scope","from","to","issued_ms","expires_ms","op","status","data");if(!OPS.contains(d.getString("op"))||!Arrays.asList("ok","denied","stale","not_found","unsupported").contains(d.getString("status")))throw new SecurityException("Response schema");}
+        else if("response".equals(type)){RelayPairing.exact(d,"v","type","id","scope","from","to","issued_ms","expires_ms","op","status","data");responseData(d.getString("op"),d.getString("status"),d.getJSONObject("data"));}
         else if("revoke".equals(type))RelayPairing.exact(d,"v","type","id","scope","from","to","issued_ms","expires_ms");else throw new SecurityException("Unknown action");return d;
     }
     static void requestArgs(String op,JSONObject a)throws Exception{
@@ -48,9 +48,26 @@ final class MediaBrowseProtocol {
         else if("thumbnail".equals(op))RelayPairing.exact(a,"item_id","revision");else throw new SecurityException("Unknown action");
         if(!RelayCrypto.uuid(a.getString("item_id"))||!a.getString("revision").matches("[0-9a-f]{64}"))throw new SecurityException("Opaque handle required");
     }
+    static void responseData(String op,String status,JSONObject data)throws Exception{
+        if(!OPS.contains(op)||!Arrays.asList("ok","denied","stale","not_found","unsupported").contains(status))throw new SecurityException("Response schema");
+        if(!"ok".equals(status)){if(data.length()!=0)throw new SecurityException("Unexpected error payload");return;}
+        if("list".equals(op)){
+            RelayPairing.exact(data,"snapshot","entries","next_cursor");String snap=data.getString("snapshot");
+            if(!snap.matches("[0-9a-f]{64}")||!data.isNull("next_cursor")&&!data.getString("next_cursor").matches("[0-9a-f]{64}:[0-9]{1,4}:[0-9a-f]{64}"))throw new SecurityException("Catalog schema");
+            JSONArray a=data.getJSONArray("entries");if(a.length()>MAX_PAGE)throw new SecurityException("Page limit");Set<String> ids=new HashSet<>();
+            for(int i=0;i<a.length();i++){JSONObject e=a.getJSONObject(i);RelayPairing.exact(e,"id","name","mime","bytes","modified_ms","revision","thumbnail");Entry row=new Entry(e.getString("id"),e.getString("name"),e.getString("mime"),e.isNull("bytes")?null:integer(e,"bytes"),e.isNull("modified_ms")?null:integer(e,"modified_ms"),e.getBoolean("thumbnail"));if(!ids.add(row.id)||!row.revision.equals(e.getString("revision")))throw new SecurityException("Media row mismatch");}
+            return;
+        }
+        if("thumbnail".equals(op)){RelayPairing.exact(data,"item_id","revision","mime","payload_b64","sha256");if(!"image/jpeg".equals(data.getString("mime")))throw new SecurityException("Thumbnail MIME");}
+        else RelayPairing.exact(data,"item_id","revision","offset","length","total","payload_b64","sha256");
+        if(!RelayCrypto.uuid(data.getString("item_id"))||!data.getString("revision").matches("[0-9a-f]{64}"))throw new SecurityException("Invalid media handle");
+        int max="thumbnail".equals(op)?MAX_THUMB:MAX_RANGE;String encoded=data.getString("payload_b64");if(encoded.length()>4*((max+2)/3))throw new SecurityException("Payload bound");byte[] bytes=RelayCrypto.unb64(encoded);
+        if(bytes.length<1||bytes.length>max||!RelayCrypto.b64(bytes).equals(encoded)||!RelayCrypto.hash(bytes).equals(data.getString("sha256")))throw new SecurityException("Payload hash");
+        if("range".equals(op)){long offset=integer(data,"offset"),length=integer(data,"length"),total=integer(data,"total");if(offset<0||length!=bytes.length||total<1||offset>total||length>total-offset)throw new SecurityException("Range mismatch");}
+    }
     static JSONObject response(JSONObject req,Grant g,String status,JSONObject data,long now)throws Exception{
         if(now>=integer(req,"expires_ms")||!g.permits(req.getString("from"),req.getString("scope"),req.getString("op"),now))throw new SecurityException("Scope inactive");
-        return base("response",req.getString("id"),g.id,g.from,g.to,now,Math.min(Math.min(now+REQUEST_MS,g.expires),integer(req,"expires_ms"))).put("op",req.getString("op")).put("status",status).put("data",data);
+        responseData(req.getString("op"),status,data);return base("response",req.getString("id"),g.id,g.from,g.to,now,Math.min(Math.min(now+REQUEST_MS,g.expires),integer(req,"expires_ms"))).put("op",req.getString("op")).put("status",status).put("data",data);
     }
     static byte[] hmac(byte[] key,String value)throws Exception{Mac m=Mac.getInstance("HmacSHA256");m.init(new SecretKeySpec(key,"HmacSHA256"));return m.doFinal(RelayCrypto.bytes(value));}
     static String opaqueId(byte[] key,String localHandle)throws Exception{byte[] b=hmac(key,"media-id\n"+localHandle);b[6]=(byte)((b[6]&15)|0x40);b[8]=(byte)((b[8]&63)|0x80);java.nio.ByteBuffer raw=java.nio.ByteBuffer.wrap(b);return new UUID(raw.getLong(),raw.getLong()).toString();}
