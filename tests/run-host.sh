@@ -20,11 +20,13 @@ CXX="${CXX:-g++}"
 "$T/media-ui"
 "$CXX" -std=c++17 -O2 tests/media_download_ui_test.cpp -o "$T/download-ui"
 "$T/download-ui"
+"$CXX" -std=c++17 -O2 tests/media_folder_ui_test.cpp -o "$T/folder-ui"
+"$T/folder-ui"
 if [ -n "${OBS_NATIVE_RELAY_ROOT:-}" ]; then
  R="$OBS_NATIVE_RELAY_ROOT"
  "$CXX" -std=c++17 -O2 -DOBSRELAY_TEST_FIXTURE -I"$R/include" tests/media_java_cross.cpp "$R/src/encoding.cpp" "$R/src/crypto_openssl_test.cpp" -lcrypto -o "$T/media-cross"
  "$T/media-cross"
- for test in media_engine_test media_engine_dynamic media_download_test; do
+ for test in media_engine_test media_engine_dynamic media_download_test media_folder_test media_folder_java_cross; do
   "$CXX" -std=c++17 -O2 -DOBSRELAY_TEST_FIXTURE -I"$R/include" "tests/$test.cpp" "$R/src/encoding.cpp" "$R/src/crypto_openssl_test.cpp" -lcrypto -o "$T/$test"
   "$T/$test"
  done
@@ -35,6 +37,8 @@ if [ -n "${OBS_NATIVE_RELAY_ROOT:-}" ]; then
  "$T/media-request-vectors" | "$T/worker-accept" 10
  "$CXX" -std=c++17 -O2 tests/media_download_request_vectors.cpp -o "$T/download-request-vectors"
  "$T/download-request-vectors" | "$T/worker-accept" 6
+ "$CXX" -std=c++17 -O2 tests/media_folder_request_vectors.cpp -o "$T/folder-request-vectors"
+ "$T/folder-request-vectors" | "$T/worker-accept" 4
 else
  echo 'Cross-module checks skipped: set OBS_NATIVE_RELAY_ROOT to exact dependency source checkout.'
 fi
