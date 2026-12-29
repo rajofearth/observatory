@@ -38,3 +38,11 @@ assert run({'v':1,'op':'stats_receive','id':id})['ok']
 for d in [{'v':1,'op':'stats_import','source':r'C:\Users\..\secret'}, {'v':1,'op':'stats_list','day':'2026-02-30'}, {'v':1,'op':'stats_list','day':'../../secret'}, {'v':1,'op':'stats_read','device_id':'../','source_id':id,'day':'2026-12-28'},{'v':1,'op':'stats_receive','id':id,'destination':r'C:\x'},{'v':1,'op':'send','recipient':id,'source':r'C:\x.json','kind':'stats','mime':'application/json'},{'v':1,'op':'send','recipient':id,'source':r'C:\x.json','kind':'file','mime':'application/vnd.observatory.stats-v1+json'}]:
     assert not run(d)['ok']
 print('PASS stats IPC: explicit signed import, exact civil day/device/source, dedicated receive only, reserved kind/MIME deny generic send')
+send_stats={'v':1,'op':'stats_send_day','recipient':id,'source':r'C:\Users\Owner\Collector','day':'2026-12-28','share_apps':False}
+assert run(send_stats)['ok']
+assert run({'v':1,'op':'stats_send_list'})['ok']
+assert run({'v':1,'op':'stats_send_resume','id':id})['ok']
+for change in ({'source':r'\\server\share'},{'source':r'C:\Users\..\secret'},{'source':r'C:\data:stream'},{'day':'2026-02-30'},{'recipient':'../'},{'share_apps':1},{'doc':{}},{'source_id':id}):
+    assert not run(dict(send_stats,**change))['ok']
+assert not run({'v':1,'op':'stats_send_resume','id':id,'recipient':id})['ok']
+print('PASS reciprocal stats IPC: exact explicit recipient/source/day/boolean, same-ID retry, no arbitrary signed document/source ID')
