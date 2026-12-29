@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $src = [IO.Path]::GetFullPath($SourceDirectory)
 $out = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path $out) { throw "Choose a new output path: $out" }
-$expected = 'aa24199b1ed6a7b910c22532f359583b24efd185'
+$expected = 'effb430e2cad04f31b7fb4b9d377e28d8cf73fb2'
 if ((& git -C $src rev-parse 'HEAD^{tree}').Trim() -ne $expected -or (& git -C $src status --porcelain)) { throw 'Run Prepare-Source.ps1 to obtain the exact source tree' }
 $target = if ($Architecture -eq 'arm64') {'aarch64-pc-windows-msvc'} else {'x86_64-pc-windows-msvc'}
 $hostArch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {'arm64'} else {'x64'}

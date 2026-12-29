@@ -10,14 +10,50 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase,System.Security
 Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text;
 public static class ObservatoryQADesktop {
     [DllImport("user32",SetLastError=true)] static extern IntPtr OpenInputDesktop(uint flags,bool inherit,uint access);
     [DllImport("user32",SetLastError=true)] static extern bool CloseDesktop(IntPtr desktop);
+    delegate bool EnumWindowProc(IntPtr hwnd, IntPtr lParam);
+    [DllImport("user32")] static extern bool EnumWindows(EnumWindowProc callback, IntPtr lParam);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32")] static extern bool IsWindowEnabled(IntPtr hwnd);
+    [DllImport("user32")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd,StringBuilder value,int count);
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd,StringBuilder value,int count);
+    public class WindowInfo {
+        public IntPtr Handle, Owner;
+        public string ClassName, Title;
+        public bool Visible, Enabled, OwnedByMain;
+    }
     public static bool HasDesktop() {
         IntPtr h=OpenInputDesktop(0,false,0x0001); // DESKTOP_READOBJECTS only
         if(h==IntPtr.Zero) return false;
         CloseDesktop(h); return true;
+    }
+    public static WindowInfo[] GetProcessWindows(int processId, IntPtr main) {
+        var result=new List<WindowInfo>();
+        EnumWindows((hwnd,_)=>{
+            uint pid; GetWindowThreadProcessId(hwnd,out pid);
+            if(pid!=(uint)processId) return true; // Never inspect other processes' names.
+            var cls=new StringBuilder(128); var title=new StringBuilder(128);
+            GetClassName(hwnd,cls,cls.Capacity); GetWindowText(hwnd,title,title.Capacity);
+            var owner=GetWindow(hwnd,4); // GW_OWNER
+            var next=owner; bool owned=false;
+            for(int n=0;n<16&&next!=IntPtr.Zero;n++){
+                if(next==main){owned=true;break;}
+                uint ownerPid;GetWindowThreadProcessId(next,out ownerPid);
+                if(ownerPid!=(uint)processId)break;
+                next=GetWindow(next,4);
+            }
+            result.Add(new WindowInfo{Handle=hwnd,Owner=owner,ClassName=cls.ToString(),Title=title.ToString(),
+                Visible=IsWindowVisible(hwnd),Enabled=IsWindowEnabled(hwnd),OwnedByMain=owned});
+            return true;
+        },IntPtr.Zero);
+        return result.ToArray();
     }
 }
 '@
@@ -79,6 +115,48 @@ function Invoke-Control($element) {
         $pattern.Invoke();return
     }
     throw 'The target does not expose UIA Invoke. No unrelated click or keyboard fallback was attempted.'
+}
+function Write-WindowDiagnostics {
+    Write-Host 'Owned process window diagnostics (no other PID, no field values):'
+    $windows=@([ObservatoryQADesktop]::GetProcessWindows($p.Id,$handle))
+    foreach($w in $windows | Select-Object -First 24) {
+        Write-Host ("  class={0}; title={1}; visible={2}; enabled={3}; owned_by_main={4}; ownerless={5}" -f $w.ClassName,$w.Title,$w.Visible,$w.Enabled,$w.OwnedByMain,($w.Owner -eq [IntPtr]::Zero))
+    }
+}
+function Write-DialogDiagnostics($dialog) {
+    Assert-Owned $dialog
+    Write-Host 'Recognized owned dialog controls (no values):'
+    $nodes=$dialog.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+    for($i=0;$i -lt [Math]::Min(48,$nodes.Count);$i++){
+        try {
+            $node=$nodes.Item($i)
+            if($node.Current.ProcessId -ne $p.Id){continue}
+            # Suppress arbitrary list/text names; only report control names for
+            # edit, button, combo box, and IDs/classes for structural nodes.
+            $label=''
+            if($node.Current.ControlType -in @([Windows.Automation.ControlType]::Edit,[Windows.Automation.ControlType]::Button,[Windows.Automation.ControlType]::ComboBox)){$label=$node.Current.Name}
+            Write-Host ("  type={0}; id={1}; class={2}; name={3}" -f $node.Current.ControlType.ProgrammaticName,$node.Current.AutomationId,$node.Current.ClassName,$label)
+        } catch [System.Windows.Automation.ElementNotAvailableException] {}
+    }
+}
+function Find-OwnedFolderDialog {
+    $windows=@([ObservatoryQADesktop]::GetProcessWindows($p.Id,$handle))
+    $candidates=@($windows | Where-Object {$_.Handle -ne $handle -and $_.Visible -and $_.ClassName -eq '#32770' -and ($_.OwnedByMain -or $_.Owner -eq [IntPtr]::Zero)})
+    if($candidates.Count -gt 1){throw 'Ambiguous visible folder dialog candidates in launched process.'}
+    if($candidates.Count -eq 1){
+        $candidate=$candidates[0]
+        $el=[Windows.Automation.AutomationElement]::FromHandle($candidate.Handle)
+        Assert-Owned $el
+        # A modal must present an exact expected confirmation button before
+        # the test may interact. This excludes unrelated #32770 dialogs.
+        $ok=Find-Name $el 'Select the local Observatory journal directory'
+        if(-not $ok){$ok=Find-Id $el '1'}
+        if($ok -and $ok.Current.ControlType -eq [Windows.Automation.ControlType]::Button){
+            Write-Host ("Recognized native dialog: class={0}; title={1}; owned_by_main={2}" -f $candidate.ClassName,$candidate.Title,$candidate.OwnedByMain)
+            return $el
+        }
+    }
+    return $null
 }
 function Select-Tab([string]$name) {
     $tab=Wait-Until "tab $name" {
@@ -148,23 +226,37 @@ try {
     Select-Tab 'Overview'
     $choose=Wait-Until 'Choose another folder action' {Find-Name $main 'Choose another folder'}
     Invoke-Control $choose
-    # Only dialogs owned by the test executable are eligible. No global input
-    # and no interaction with Explorer or another process's window.
-    $dialog=Wait-Until 'native folder-picker dialog owned by Observatory' {
-        $condition=[Windows.Automation.AndCondition]::new([Windows.Automation.Condition[]]@(
-            ([Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty,$p.Id)),
-            ([Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty,'#32770'))))
-        [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Children,$condition)
-    } 20
+    # GPUI's IFileOpenDialog is on a dedicated COM STA thread. Owned modal
+    # HWNDs need not be root UIA children; enumerate only this exact PID.
+    try {
+        $dialog=Wait-Until 'native folder-picker dialog owned by Observatory' {
+            if(Find-Name $main 'Folder picker could not open. Try again.'){throw 'Application reported native folder picker failure.'}
+            if(Find-Name $main 'Folder selection cancelled.'){throw 'Application reported unexpected folder picker cancellation.'}
+            Find-OwnedFolderDialog
+        } 30
+    } catch {
+        Write-WindowDiagnostics
+        foreach($name in @('Opening folder picker...','Folder picker could not open. Try again.','Folder selection cancelled.')){
+            if(Find-Name $main $name){Write-Host "App picker status: $name"}
+        }
+        throw
+    }
     Assert-Owned $dialog
-    $field=Wait-Until 'folder-picker path edit' {
+    try {
+      $field=Wait-Until 'folder-picker path edit' {
         $entry=Find-Id $dialog '1148'
-        if ($entry) {return $entry}
+        if ($entry) {
+          $editType=[Windows.Automation.ControlType]::Edit
+          if($entry.Current.ControlType -eq $editType){return $entry}
+          $inside=$entry.FindFirst([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,$editType))
+          if($inside){return $inside}
+        }
         foreach($name in @('Folder:','Folder','File name:','File name')) {
             $entry=Find-Name $dialog $name
             if ($entry -and $entry.Current.ControlType -eq [Windows.Automation.ControlType]::Edit) {return $entry}
         }
-    }
+      }
+    } catch {Write-DialogDiagnostics $dialog;throw}
     Assert-Owned $field
     $value=$null
     if (-not $field.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$value) -or $value.Current.IsReadOnly) {
@@ -174,7 +266,7 @@ try {
     $select=Wait-Until 'folder-picker confirmation button' {
         $entry=Find-Id $dialog '1'
         if ($entry -and $entry.Current.ControlType -eq [Windows.Automation.ControlType]::Button) {return $entry}
-        foreach($name in @('Select Folder','Open')) {
+        foreach($name in @('Select the local Observatory journal directory','Select Folder','Open')) {
             $entry=Find-Name $dialog $name
             if ($entry -and $entry.Current.ControlType -eq [Windows.Automation.ControlType]::Button) {return $entry}
         }

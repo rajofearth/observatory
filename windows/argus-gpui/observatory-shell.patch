@@ -1,7 +1,7 @@
-From fca9fd73b05c8acbfdfc8b2b3257c0ea21162a9c Mon Sep 17 00:00:00 2001
+From 47f039e8ffedaf62741e1d785081e465a9eb6368 Mon Sep 17 00:00:00 2001
 From: Observatory development <dev@local.invalid>
 Date: Tue, 29 Dec 2026 11:05:14 +0530
-Subject: [PATCH 1/7] Adapt Argus native GPUI platform to read-only Observatory
+Subject: [PATCH 1/9] Adapt Argus native GPUI platform to read-only Observatory
  dashboard
 
 ---
@@ -35,7 +35,7 @@ Subject: [PATCH 1/7] Adapt Argus native GPUI platform to read-only Observatory
  create mode 100644 src-observatory/src/main.rs
 
 diff --git a/Cargo.toml b/Cargo.toml
-index aaccfa3b..4378976c 100644
+index aaccfa3..4378976 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -1,6 +1,6 @@
@@ -48,7 +48,7 @@ index aaccfa3b..4378976c 100644
  
 diff --git a/src-observatory/Cargo.toml b/src-observatory/Cargo.toml
 new file mode 100644
-index 00000000..096ceeb0
+index 0000000..096ceeb
 --- /dev/null
 +++ b/src-observatory/Cargo.toml
 @@ -0,0 +1,15 @@
@@ -69,7 +69,7 @@ index 00000000..096ceeb0
 +gpui-kit = {package="argus-gpui", path="../crates/argus-gpui"}
 diff --git a/src-observatory/README.md b/src-observatory/README.md
 new file mode 100644
-index 00000000..8cfecede
+index 0000000..8cfeced
 --- /dev/null
 +++ b/src-observatory/README.md
 @@ -0,0 +1,22 @@
@@ -97,7 +97,7 @@ index 00000000..8cfecede
 +Host model test: `g++ -std=c++17 -O2 src-observatory/backend/test.cpp -o /tmp/obs-model-test && /tmp/obs-model-test`. 
 diff --git a/src-observatory/backend/bridge.cpp b/src-observatory/backend/bridge.cpp
 new file mode 100644
-index 00000000..54f374ed
+index 0000000..54f374e
 --- /dev/null
 +++ b/src-observatory/backend/bridge.cpp
 @@ -0,0 +1,13 @@
@@ -116,7 +116,7 @@ index 00000000..54f374ed
 +}
 diff --git a/src-observatory/backend/core/json.hpp b/src-observatory/backend/core/json.hpp
 new file mode 100644
-index 00000000..ffd06b43
+index 0000000..ffd06b4
 --- /dev/null
 +++ b/src-observatory/backend/core/json.hpp
 @@ -0,0 +1,47 @@
@@ -169,7 +169,7 @@ index 00000000..ffd06b43
 +}
 diff --git a/src-observatory/backend/core/model.hpp b/src-observatory/backend/core/model.hpp
 new file mode 100644
-index 00000000..6b3f8802
+index 0000000..6b3f880
 --- /dev/null
 +++ b/src-observatory/backend/core/model.hpp
 @@ -0,0 +1,25 @@
@@ -200,7 +200,7 @@ index 00000000..6b3f8802
 +}
 diff --git a/src-observatory/backend/core/windows_reader.hpp b/src-observatory/backend/core/windows_reader.hpp
 new file mode 100644
-index 00000000..a7ea5b20
+index 0000000..a7ea5b2
 --- /dev/null
 +++ b/src-observatory/backend/core/windows_reader.hpp
 @@ -0,0 +1,32 @@
@@ -238,7 +238,7 @@ index 00000000..a7ea5b20
 +}
 diff --git a/src-observatory/backend/dashboard.hpp b/src-observatory/backend/dashboard.hpp
 new file mode 100644
-index 00000000..5dd5a023
+index 0000000..5dd5a02
 --- /dev/null
 +++ b/src-observatory/backend/dashboard.hpp
 @@ -0,0 +1,19 @@
@@ -263,7 +263,7 @@ index 00000000..5dd5a023
 +}
 diff --git a/src-observatory/backend/reader/journal_codec.c b/src-observatory/backend/reader/journal_codec.c
 new file mode 100644
-index 00000000..a6aca4a2
+index 0000000..a6aca4a
 --- /dev/null
 +++ b/src-observatory/backend/reader/journal_codec.c
 @@ -0,0 +1,9 @@
@@ -278,7 +278,7 @@ index 00000000..a6aca4a2
 +int obs_plain_json_record(const uint8_t *p,size_t n){if(!p||n<2||n>OBS_MAX_PLAIN||p[0]!='{'||p[n-1]!='}')return 0;for(size_t i=0;i<n;i++)if(p[i]<0x20||p[i]==0x7f)return 0;return 1;}
 diff --git a/src-observatory/backend/reader/journal_codec.h b/src-observatory/backend/reader/journal_codec.h
 new file mode 100644
-index 00000000..dc6f2c52
+index 0000000..dc6f2c5
 --- /dev/null
 +++ b/src-observatory/backend/reader/journal_codec.h
 @@ -0,0 +1,12 @@
@@ -296,7 +296,7 @@ index 00000000..dc6f2c52
 +#endif
 diff --git a/src-observatory/backend/reader/journal_reader.c b/src-observatory/backend/reader/journal_reader.c
 new file mode 100644
-index 00000000..c0f5dc69
+index 0000000..c0f5dc6
 --- /dev/null
 +++ b/src-observatory/backend/reader/journal_reader.c
 @@ -0,0 +1,63 @@
@@ -365,7 +365,7 @@ index 00000000..c0f5dc69
 +}
 diff --git a/src-observatory/backend/test.cpp b/src-observatory/backend/test.cpp
 new file mode 100644
-index 00000000..fed63d2e
+index 0000000..fed63d2
 --- /dev/null
 +++ b/src-observatory/backend/test.cpp
 @@ -0,0 +1,11 @@
@@ -382,7 +382,7 @@ index 00000000..fed63d2e
 +}
 diff --git a/src-observatory/src/lib.rs b/src-observatory/src/lib.rs
 new file mode 100644
-index 00000000..8647cc93
+index 0000000..8647cc9
 --- /dev/null
 +++ b/src-observatory/src/lib.rs
 @@ -0,0 +1,30 @@
@@ -418,7 +418,7 @@ index 00000000..8647cc93
 +#[cfg(test)] mod tests {use super::*;#[test]fn units(){assert_eq!(duration(3_660_000),"1h 01m");assert_eq!(clock(-19_800_000),"00:00");}}
 diff --git a/src-observatory/src/main.rs b/src-observatory/src/main.rs
 new file mode 100644
-index 00000000..3fd6d3d0
+index 0000000..3fd6d3d
 --- /dev/null
 +++ b/src-observatory/src/main.rs
 @@ -0,0 +1,99 @@
@@ -525,10 +525,10 @@ index 00000000..3fd6d3d0
 2.56.1
 
 
-From 5e29952f7ed0c4515f20e8690b80618bfdfdba83 Mon Sep 17 00:00:00 2001
+From 4ad2cc1ed78ba58d0822db87c3a944648ec6909c Mon Sep 17 00:00:00 2001
 From: Observatory development <dev@local.invalid>
 Date: Tue, 29 Dec 2026 11:09:37 +0530
-Subject: [PATCH 2/7] Reuse pinned Argus palette and bound concurrent UI
+Subject: [PATCH 2/9] Reuse pinned Argus palette and bound concurrent UI
  requests
 
 ---
@@ -538,7 +538,7 @@ Subject: [PATCH 2/7] Reuse pinned Argus palette and bound concurrent UI
  3 files changed, 25 insertions(+), 8 deletions(-)
 
 diff --git a/Cargo.lock b/Cargo.lock
-index bff9f437..b1388729 100644
+index bff9f43..b138872 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -3244,6 +3244,16 @@ dependencies = [
@@ -559,7 +559,7 @@ index bff9f437..b1388729 100644
  name = "once_cell"
  version = "1.21.4"
 diff --git a/src-observatory/README.md b/src-observatory/README.md
-index 8cfecede..4d89aac7 100644
+index 8cfeced..4d89aac 100644
 --- a/src-observatory/README.md
 +++ b/src-observatory/README.md
 @@ -19,4 +19,4 @@ Place both helpers beside the GPUI executable. The UI can be x64 while the helpe
@@ -569,7 +569,7 @@ index 8cfecede..4d89aac7 100644
 -Host model test: `g++ -std=c++17 -O2 src-observatory/backend/test.cpp -o /tmp/obs-model-test && /tmp/obs-model-test`. 
 +Host model test: `g++ -std=c++17 -O2 src-observatory/backend/test.cpp -o /tmp/obs-model-test && /tmp/obs-model-test`.
 diff --git a/src-observatory/src/main.rs b/src-observatory/src/main.rs
-index 3fd6d3d0..38853aca 100644
+index 3fd6d3d..38853ac 100644
 --- a/src-observatory/src/main.rs
 +++ b/src-observatory/src/main.rs
 @@ -14,8 +14,15 @@ mod ui {
@@ -633,10 +633,10 @@ index 3fd6d3d0..38853aca 100644
 2.56.1
 
 
-From 29976f5db3027605f544503a7c26e4694d882ece Mon Sep 17 00:00:00 2001
+From ac3bda8d4f8e48735cd46d6534bdd38940fe28e0 Mon Sep 17 00:00:00 2001
 From: Observatory development <dev@local.invalid>
 Date: Tue, 29 Dec 2026 11:12:49 +0530
-Subject: [PATCH 3/7] Prevent Windows min max macros from shadowing journal
+Subject: [PATCH 3/9] Prevent Windows min max macros from shadowing journal
  model
 
 ---
@@ -645,7 +645,7 @@ Subject: [PATCH 3/7] Prevent Windows min max macros from shadowing journal
  2 files changed, 5 insertions(+), 2 deletions(-)
 
 diff --git a/src-observatory/README.md b/src-observatory/README.md
-index 4d89aac7..64392a26 100644
+index 4d89aac..64392a2 100644
 --- a/src-observatory/README.md
 +++ b/src-observatory/README.md
 @@ -11,10 +11,10 @@ cargo build -p observatory-gpui --release --target x86_64-pc-windows-msvc
@@ -662,7 +662,7 @@ index 4d89aac7..64392a26 100644
  ## Scope
  Overview, application aggregate and recorded timeline only. Not a replacement release: phone/relay/media/audio journal/transcript panes, collection control, advanced charts, actual application icons and accessibility QA remain unported. Native renderer needs real hardware verification before flicker/performance claims. No real data in automated tests. The original downstream journal implementation files were imported unchanged from the user's Observatory desktop v0.3.6 baseline; they are isolated under backend/core and backend/reader, not upstream Argus collection source. The public-preview branch contains the corresponding native-ui files; inspect against it before publication. Preserve upstream license/notices and provide corresponding source if distributing binary.
 diff --git a/src-observatory/backend/bridge.cpp b/src-observatory/backend/bridge.cpp
-index 54f374ed..cab7cfdc 100644
+index 54f374e..cab7cfd 100644
 --- a/src-observatory/backend/bridge.cpp
 +++ b/src-observatory/backend/bridge.cpp
 @@ -1,3 +1,6 @@
@@ -676,10 +676,10 @@ index 54f374ed..cab7cfdc 100644
 2.56.1
 
 
-From 0c1a509a9add9dedd5f00e27c2bf7045b32ddbf6 Mon Sep 17 00:00:00 2001
+From 4647ec0901da6ae6353a7c146c2969e0d6299e18 Mon Sep 17 00:00:00 2001
 From: Observatory development <dev@local.invalid>
 Date: Tue, 29 Dec 2026 11:13:05 +0530
-Subject: [PATCH 4/7] Validate ASCII civil date before narrowing bridge
+Subject: [PATCH 4/9] Validate ASCII civil date before narrowing bridge
  arguments
 
 ---
@@ -687,7 +687,7 @@ Subject: [PATCH 4/7] Validate ASCII civil date before narrowing bridge
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/src-observatory/backend/bridge.cpp b/src-observatory/backend/bridge.cpp
-index cab7cfdc..e7eb5849 100644
+index cab7cfd..e7eb584 100644
 --- a/src-observatory/backend/bridge.cpp
 +++ b/src-observatory/backend/bridge.cpp
 @@ -8,7 +8,9 @@ int wmain(int argc,wchar_t**argv){
@@ -705,10 +705,10 @@ index cab7cfdc..e7eb5849 100644
 2.56.1
 
 
-From 81b656dbd8a68af64e7864be732e77ca5a2f6b0b Mon Sep 17 00:00:00 2001
+From 4e126dda8720c25ec24525b0d4166391d6f5ffc5 Mon Sep 17 00:00:00 2001
 From: Observatory development <dev@local.invalid>
 Date: Tue, 29 Dec 2026 11:24:11 +0530
-Subject: [PATCH 5/7] Fix reserved Rust 2024 generation identifier in real
+Subject: [PATCH 5/9] Fix reserved Rust 2024 generation identifier in real
  Windows build
 
 ---
@@ -716,7 +716,7 @@ Subject: [PATCH 5/7] Fix reserved Rust 2024 generation identifier in real
  1 file changed, 2 insertions(+), 3 deletions(-)
 
 diff --git a/src-observatory/src/main.rs b/src-observatory/src/main.rs
-index 38853aca..0d42e2bb 100644
+index 38853ac..0d42e2b 100644
 --- a/src-observatory/src/main.rs
 +++ b/src-observatory/src/main.rs
 @@ -6,7 +6,6 @@ fn main(){ui::run();}
@@ -743,10 +743,10 @@ index 38853aca..0d42e2bb 100644
 2.56.1
 
 
-From 568afae5483cad7d6e6afd3af8127591ea6fedc0 Mon Sep 17 00:00:00 2001
+From 99dc63daeea4d892fd1ea86520577814153477b9 Mon Sep 17 00:00:00 2001
 From: Observatory development <dev@local.invalid>
 Date: Tue, 29 Dec 2026 12:21:36 +0530
-Subject: [PATCH 6/7] Fix disconnected navigation and test real journal view
+Subject: [PATCH 6/9] Fix disconnected navigation and test real journal view
  transitions
 
 ---
@@ -759,7 +759,7 @@ Subject: [PATCH 6/7] Fix disconnected navigation and test real journal view
  create mode 100644 src-observatory/tests/Make-SyntheticJournal.ps1
 
 diff --git a/Cargo.lock b/Cargo.lock
-index b1388729..63691a7b 100644
+index b138872..63691a7 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -3249,6 +3249,7 @@ name = "observatory-gpui"
@@ -771,7 +771,7 @@ index b1388729..63691a7b 100644
   "serde_json",
   "time",
 diff --git a/src-observatory/Cargo.toml b/src-observatory/Cargo.toml
-index 096ceeb0..682bb192 100644
+index 096ceeb..682bb19 100644
 --- a/src-observatory/Cargo.toml
 +++ b/src-observatory/Cargo.toml
 @@ -13,3 +13,6 @@ time = {version="0.3", features=["formatting","parsing","macros"]}
@@ -782,7 +782,7 @@ index 096ceeb0..682bb192 100644
 +[target.'cfg(windows)'.dev-dependencies]
 +gpui = {version="=0.3.0", features=["test-support"]}
 diff --git a/src-observatory/src/lib.rs b/src-observatory/src/lib.rs
-index 8647cc93..eb37c570 100644
+index 8647cc9..eb37c57 100644
 --- a/src-observatory/src/lib.rs
 +++ b/src-observatory/src/lib.rs
 @@ -27,4 +27,47 @@ impl Snapshot {
@@ -835,7 +835,7 @@ index 8647cc93..eb37c570 100644
 + #[test] fn loading_and_error_states(){assert_eq!(Connection::from_state(true,true,false,None),Connection::Loading);assert_eq!(Connection::from_state(true,false,true,None),Connection::Error);}
 +}
 diff --git a/src-observatory/src/main.rs b/src-observatory/src/main.rs
-index 0d42e2bb..bed3fd89 100644
+index 0d42e2b..bed3fd8 100644
 --- a/src-observatory/src/main.rs
 +++ b/src-observatory/src/main.rs
 @@ -5,12 +5,11 @@ fn main(){eprintln!("Observatory uses the native Windows GPUI platform");}
@@ -1031,7 +1031,7 @@ index 0d42e2bb..bed3fd89 100644
   pub fn run(){gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(|cx|{gpui_kit::init(cx);gpui_kit::base::LayoutDirection::Ltr.set_global(cx);let options=WindowOptions{window_bounds:Some(WindowBounds::centered(None,size(px(1120.),px(760.)),cx)),titlebar:Some(TitlebarOptions{title:Some("Observatory".into()),appears_transparent:false,traffic_light_position:None}),window_min_size:Some(size(px(660.),px(460.))),window_background:WindowBackgroundAppearance::Opaque,..Default::default()};let opened=gpui_kit::open_window(options,cx,|window,cx|cx.new(|cx|Dashboard::new(window,cx)));cx.spawn(async move|_|{let _=opened.await;}).detach();});}
 diff --git a/src-observatory/tests/Make-SyntheticJournal.ps1 b/src-observatory/tests/Make-SyntheticJournal.ps1
 new file mode 100644
-index 00000000..ffc9f2a4
+index 0000000..ffc9f2a
 --- /dev/null
 +++ b/src-observatory/tests/Make-SyntheticJournal.ps1
 @@ -0,0 +1,29 @@
@@ -1068,17 +1068,17 @@ index 00000000..ffc9f2a4
 2.56.1
 
 
-From 395a32e755a0be31506c69672b164ea3ead1d75e Mon Sep 17 00:00:00 2001
+From 585e7bc2093f5759029504ea23457aad868bc48d Mon Sep 17 00:00:00 2001
 From: Observatory development <dev@local.invalid>
 Date: Tue, 29 Dec 2026 12:27:35 +0530
-Subject: [PATCH 7/7] Fix test macro imports and stateful accessibility IDs
+Subject: [PATCH 7/9] Fix test macro imports and stateful accessibility IDs
 
 ---
  src-observatory/src/main.rs | 13 +++++++------
  1 file changed, 7 insertions(+), 6 deletions(-)
 
 diff --git a/src-observatory/src/main.rs b/src-observatory/src/main.rs
-index bed3fd89..ea80be15 100644
+index bed3fd8..ea80be1 100644
 --- a/src-observatory/src/main.rs
 +++ b/src-observatory/src/main.rs
 @@ -68,7 +68,7 @@ mod ui {
@@ -1131,6 +1131,182 @@ index bed3fd89..ea80be15 100644
    fn draw_tree(cx:&mut gpui::VisualTestContext)->String{
     cx.update(|window,cx|window.draw(cx).clear(cx));cx.update(|window,_|window.debug_a11y_tree_json()).expect("accessibility tree")
    }
+-- 
+2.56.1
+
+
+From 94c44118679e67f8af8f5976da25ab8e6cf28f93 Mon Sep 17 00:00:00 2001
+From: Observatory development <dev@local.invalid>
+Date: Tue, 29 Dec 2026 15:24:30 +0530
+Subject: [PATCH 8/9] Expose folder-picker pending cancellation and failure
+ states
+
+---
+ src-observatory/src/lib.rs  | 19 +++++++++++++++++++
+ src-observatory/src/main.rs | 33 +++++++++++++++++++++++----------
+ 2 files changed, 42 insertions(+), 10 deletions(-)
+
+diff --git a/src-observatory/src/lib.rs b/src-observatory/src/lib.rs
+index eb37c57..b646450 100644
+--- a/src-observatory/src/lib.rs
++++ b/src-observatory/src/lib.rs
+@@ -59,6 +59,17 @@ impl Connection {
+   else {Self::Loading}
+  }
+ }
++#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
++pub enum FolderPicker { #[default] Idle, Pending, Cancelled, Failed }
++impl FolderPicker {
++ pub fn pending(self)->bool{self==Self::Pending}
++ pub fn message(self)->Option<&'static str>{match self{
++  Self::Idle=>None,
++  Self::Pending=>Some("Opening folder picker..."),
++  Self::Cancelled=>Some("Folder selection cancelled."),
++  Self::Failed=>Some("Folder picker could not open. Try again."),
++ }}
++}
+ #[cfg(test)]
+ mod tests {
+  use super::*;
+@@ -69,5 +80,13 @@ mod tests {
+    assert_eq!(Connection::from_state(false,false,false,None),Connection::NotConnected);}
+   assert_eq!(messages.len(),3);assert_eq!(nav.selected,Page::Timeline);
+  }
++ #[test] fn folder_picker_feedback(){
++  assert_eq!(FolderPicker::default().message(),None);
++  assert!(FolderPicker::Pending.pending());
++  assert_eq!(FolderPicker::Pending.message(),Some("Opening folder picker..."));
++  assert!(!FolderPicker::Cancelled.pending());
++  assert_eq!(FolderPicker::Cancelled.message(),Some("Folder selection cancelled."));
++  assert_eq!(FolderPicker::Failed.message(),Some("Folder picker could not open. Try again."));
++ }
+  #[test] fn loading_and_error_states(){assert_eq!(Connection::from_state(true,true,false,None),Connection::Loading);assert_eq!(Connection::from_state(true,false,true,None),Connection::Error);}
+ }
+diff --git a/src-observatory/src/main.rs b/src-observatory/src/main.rs
+index ea80be1..ac7cc7d 100644
+--- a/src-observatory/src/main.rs
++++ b/src-observatory/src/main.rs
+@@ -6,7 +6,7 @@ fn main(){ui::run();}
+ #[cfg(windows)]
+ mod ui {
+  use gpui_kit::{*,base::{Button,Tab,Tabs},component::{Theme,ThemeMode}};
+- use observatory_gpui::{Snapshot,Page,Navigation,Connection,duration,clock};
++ use observatory_gpui::{Snapshot,Page,Navigation,Connection,FolderPicker,duration,clock};
+  use std::{path::PathBuf,io::Read,process::{Command,Stdio},os::windows::process::CommandExt,time::{Instant,Duration}};
+  use time::{Date,OffsetDateTime};
+  const FMT:&[time::format_description::FormatItem<'static>]=time::macros::format_description!("[year]-[month]-[day]");
+@@ -37,7 +37,7 @@ mod ui {
+   let buf=t.join().map_err(|_|"Reader failed")?.map_err(|_|"Reader output unavailable")?;
+   if !status.success(){return Err("Journal read failed. Check the selected folder and date.".into())}Snapshot::parse(&buf,&date)
+  }
+- struct Dashboard{scope:Option<PathBuf>,date:Date,nav:Navigation,local_candidate:Option<PathBuf>,data:Option<Snapshot>,error:Option<String>,loading:bool,generation:u64,_appearance:Subscription,focus:FocusHandle}
++ struct Dashboard{scope:Option<PathBuf>,date:Date,nav:Navigation,local_candidate:Option<PathBuf>,data:Option<Snapshot>,error:Option<String>,loading:bool,picker:FolderPicker,generation:u64,_appearance:Subscription,focus:FocusHandle}
+  impl Dashboard{
+   fn new(window:&mut Window,cx:&mut Context<Self>)->Self{
+    let mut args=std::env::args_os().skip(1);let scope=args.next().map(PathBuf::from);
+@@ -50,21 +50,33 @@ mod ui {
+    let dark=matches!(window.appearance(),WindowAppearance::Dark|WindowAppearance::VibrantDark);
+    Theme::change(if dark{ThemeMode::Dark}else{ThemeMode::Light},Some(window),cx);
+    let appearance=cx.observe_window_appearance(window,|_,window,cx|{let dark=matches!(window.appearance(),WindowAppearance::Dark|WindowAppearance::VibrantDark);Theme::change(if dark{ThemeMode::Dark}else{ThemeMode::Light},Some(window),cx);cx.notify();});
+-   let focus=cx.focus_handle();focus.focus(window,cx);let mut s=Self{scope,date,nav:Navigation::default(),local_candidate,data:None,error:None,loading:false,generation:0,_appearance:appearance,focus};s.reload(cx);s
++   let focus=cx.focus_handle();focus.focus(window,cx);let mut s=Self{scope,date,nav:Navigation::default(),local_candidate,data:None,error:None,loading:false,picker:FolderPicker::Idle,generation:0,_appearance:appearance,focus};s.reload(cx);s
+   }
+   fn reload(&mut self,cx:&mut Context<Self>){
+-   if self.loading{return;} self.generation+=1;self.nav.row_page=0;self.data=None;self.error=None;self.loading=false;
++   if self.loading||self.picker.pending(){return;} self.generation+=1;self.nav.row_page=0;self.data=None;self.error=None;self.loading=false;
+    if let Some(scope)=self.scope.clone(){self.loading=true;let generation=self.generation;let date=self.date.format(FMT).unwrap();
+     let task=cx.background_executor().spawn(async move{read_day(scope,date)});
+     cx.spawn(async move|weak,cx|{let result=task.await;let _=weak.update(cx,|s,cx|{if s.generation==generation{s.loading=false;match result{Ok(d)=>s.data=Some(d),Err(e)=>s.error=Some(e)}cx.notify();}});}).detach();
+    }cx.notify();
+   }
+   fn choose(&mut self,cx:&mut Context<Self>){
+-   if self.loading{return;} let task=cx.prompt_for_paths(PathPromptOptions{files:false,directories:true,multiple:false,prompt:Some("Select the local Observatory journal directory".into())});
+-   cx.spawn(async move|weak,cx|{if let Ok(Ok(Some(paths)))=task.await {if let Some(path)=paths.into_iter().next(){let _=weak.update(cx,|s,cx|{s.scope=Some(path);s.reload(cx);});}}}).detach();
++   if self.loading||self.picker.pending(){return;}
++   self.picker=FolderPicker::Pending;cx.notify();
++   let task=cx.prompt_for_paths(PathPromptOptions{files:false,directories:true,multiple:false,prompt:Some("Select the local Observatory journal directory".into())});
++   cx.spawn(async move|weak,cx|{
++    let result=task.await;
++    let _=weak.update(cx,|s,cx|{
++     match result{
++      Ok(Ok(Some(paths)))=>match paths.into_iter().next(){Some(path)=>{s.picker=FolderPicker::Idle;s.scope=Some(path);s.reload(cx);},None=>{s.picker=FolderPicker::Cancelled;}},
++      Ok(Ok(None))=>{s.picker=FolderPicker::Cancelled;},
++      _=>{s.picker=FolderPicker::Failed;},
++     }
++     cx.notify();
++    });
++   }).detach();
+   }
+   fn select(&mut self,page:Page,cx:&mut Context<Self>){self.nav.select(page);cx.notify();}
+-  fn use_local(&mut self,cx:&mut Context<Self>){if !self.loading{if let Some(path)=self.local_candidate.clone(){self.scope=Some(path);self.reload(cx);}}}
++  fn use_local(&mut self,cx:&mut Context<Self>){if !self.loading&&!self.picker.pending(){if let Some(path)=self.local_candidate.clone(){self.picker=FolderPicker::Idle;self.scope=Some(path);self.reload(cx);}}}
+   fn connection(&self)->Connection{Connection::from_state(self.scope.is_some(),self.loading,self.error.is_some(),self.data.as_ref())}
+   fn btn(id:&'static str,label:&'static str,p:&Palette)->Button{let hover=p.hover;Button::new(id).h(px(32.)).px(px(12.)).rounded(px(4.)).border_1().border_color(p.line).bg(p.layer).text_color(p.ink).hover(move|s|s.bg(hover)).accessibility_label(label).child(label)}
+  }
+@@ -78,10 +90,11 @@ mod ui {
+      let chosen=self.nav.selected==page;
+      nav=nav.child(Tab::new(page.id()).selected(chosen).w(px(134.)).h_full().px(px(12.)).text_color(if chosen{p.accent}else{p.ink}).border_b_2().border_color(if chosen{p.accent}else{p.bg}).bg(if chosen{p.layer}else{p.bg}).accessibility_label(page.title()).child(page.title()).on_click(cx.listener(move|s,_,_,cx|s.select(page,cx))));
+    }
+-   let toolbar=div().flex().items_center().gap(px(8.)).p(px(16.)).child(Self::btn("previous","Previous",&p).disabled(self.loading||self.scope.is_none()).on_click(cx.listener(|s,_,_,cx|if !s.loading {if let Some(d)=s.date.previous_day(){s.date=d;s.reload(cx)}}))).child(div().flex_1().child(self.date.format(FMT).unwrap())).child(Self::btn("next","Next",&p).disabled(self.loading||self.scope.is_none()).on_click(cx.listener(|s,_,_,cx|if !s.loading {if let Some(d)=s.date.next_day(){s.date=d;s.reload(cx)}}))).child(Self::btn("refresh","Refresh",&p).disabled(self.loading||self.scope.is_none()).on_click(cx.listener(|s,_,_,cx|s.reload(cx)))).child(Self::btn("source","Choose folder",&p).disabled(self.loading).on_click(cx.listener(|s,_,_,cx|s.choose(cx))));
++   let toolbar=div().flex().items_center().gap(px(8.)).p(px(16.)).child(Self::btn("previous","Previous",&p).disabled(self.loading||self.picker.pending()||self.scope.is_none()).on_click(cx.listener(|s,_,_,cx|if !s.loading&&!s.picker.pending() {if let Some(d)=s.date.previous_day(){s.date=d;s.reload(cx)}}))).child(div().flex_1().child(self.date.format(FMT).unwrap())).child(Self::btn("next","Next",&p).disabled(self.loading||self.picker.pending()||self.scope.is_none()).on_click(cx.listener(|s,_,_,cx|if !s.loading&&!s.picker.pending() {if let Some(d)=s.date.next_day(){s.date=d;s.reload(cx)}}))).child(Self::btn("refresh","Refresh",&p).disabled(self.loading||self.picker.pending()||self.scope.is_none()).on_click(cx.listener(|s,_,_,cx|s.reload(cx)))).child(Self::btn("source","Choose folder",&p).disabled(self.loading||self.picker.pending()).on_click(cx.listener(|s,_,_,cx|s.choose(cx))));
+    let mut body=div().id("content").flex_1().min_h(px(0.)).overflow_y_scroll().flex().flex_col().gap(px(12.)).p(px(16.));
+    let page=self.nav.selected;
+    body=body.child(div().id("page-title").role(Role::Heading).aria_label(page.title()).text_size(px(26.)).child(page.title())).child(div().text_color(p.muted).child(page.description()));
++   if let Some(message)=self.picker.message(){body=body.child(div().id("picker-status").role(Role::Group).aria_label(message).p(px(10.)).border_1().border_color(p.line).child(message));}
+    let connection=self.connection();
+    if connection==Connection::Loading{body=body.child(div().p(px(16.)).border_1().border_color(p.line).child("Reading local encrypted journal…"));}
+    else if connection==Connection::Error{body=body.child(div().flex().flex_col().gap(px(8.)).p(px(16.)).border_1().border_color(p.line).child(div().text_size(px(20.)).child("Journal unavailable")).child(self.error.clone().unwrap_or_default()).child(Self::btn("retry","Retry",&p).on_click(cx.listener(|s,_,_,cx|s.reload(cx)))));}
+@@ -113,8 +126,8 @@ mod ui {
+        .child(div().text_size(px(18.)).child(page.missing()))
+        .child("Connect the local journal to see recorded activity. Nothing is read until you select a folder.");
+     let mut actions=div().flex().flex_wrap().gap(px(8.));
+-    if self.local_candidate.is_some(){actions=actions.child(Self::btn("use-local","Use local journal",&p).on_click(cx.listener(|s,_,_,cx|s.use_local(cx))));}
+-    actions=actions.child(Self::btn("open-source","Choose another folder",&p).on_click(cx.listener(|s,_,_,cx|s.choose(cx))));
++    if self.local_candidate.is_some(){actions=actions.child(Self::btn("use-local","Use local journal",&p).disabled(self.picker.pending()).on_click(cx.listener(|s,_,_,cx|s.use_local(cx))));}
++    actions=actions.child(Self::btn("open-source","Choose another folder",&p).disabled(self.picker.pending()).on_click(cx.listener(|s,_,_,cx|s.choose(cx))));
+     connect=connect.child(actions);
+     if self.local_candidate.is_none(){connect=connect.child(div().text_color(p.muted).child("The default ObservatoryPC directory was not found. Choose your collector’s journal folder."));}
+     body=body.child(connect);
+-- 
+2.56.1
+
+
+From 1442456d3124d5f7389ee57daf3ecb448239d295 Mon Sep 17 00:00:00 2001
+From: Observatory development <dev@local.invalid>
+Date: Tue, 29 Dec 2026 15:25:38 +0530
+Subject: [PATCH 9/9] Regression-check picker feedback in disconnected
+ accessibility tree
+
+---
+ src-observatory/src/main.rs | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/src-observatory/src/main.rs b/src-observatory/src/main.rs
+index ac7cc7d..70a5271 100644
+--- a/src-observatory/src/main.rs
++++ b/src-observatory/src/main.rs
+@@ -137,7 +137,7 @@ mod ui {
+  }
+  #[cfg(test)]
+  mod regression {
+-  use super::{Dashboard,Page,Connection,Date,FMT,PathBuf,read_day_with};
++  use super::{Dashboard,Page,Connection,FolderPicker,Date,FMT,PathBuf,read_day_with};
+   use gpui::{point,px,Modifiers};
+   fn draw_tree(cx:&mut gpui::VisualTestContext)->String{
+    cx.update(|window,cx|window.draw(cx).clear(cx));cx.update(|window,_|window.debug_a11y_tree_json()).expect("accessibility tree")
+@@ -165,6 +165,12 @@ mod ui {
+     cx.update(|_,cx|{let s=view.read(cx);assert_eq!(s.nav.selected,page);assert_eq!(s.connection(),Connection::NotConnected);assert!(s.scope.is_none());});
+     selected_tree(&tree,page);assert!(tree.contains(page.missing()),"missing tab-specific panel");
+    }
++   for picker in [FolderPicker::Pending,FolderPicker::Cancelled,FolderPicker::Failed]{
++    cx.update(|_,cx|view.update(cx,|s,cx|{s.picker=picker;cx.notify();}));
++    let tree=draw_tree(cx);
++    assert!(tree.contains(picker.message().unwrap()),"picker feedback must be visible without a connected journal");
++   }
++   cx.update(|_,cx|view.update(cx,|s,cx|{s.picker=FolderPicker::Idle;cx.notify();}));
+    let Some(scope)=std::env::var_os("OBS_QA_SCOPE") else{
+     assert!(std::env::var_os("CI").is_none(),"CI must supply encrypted fixture");
+     return;
 -- 
 2.56.1
 
