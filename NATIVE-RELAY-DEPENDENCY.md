@@ -21,3 +21,6 @@ Exact native worker source 93d83c7c2789c443d19ac376a9cec8e3df8fca00, folder engi
 
 ## Successor pinned stats worker
 Exact commit `3fc15f08406655b4a7554510bc372d64f7beb91a`, native ARM64 1,433,088 bytes, SHA256 `8af01ac5f0562fc3930b396fc38c4fcbaa24c32c4f0fdc883bf654e1bcd5a3f2`. Existing media/folder/transfer proof extends to signed stats dedicated ingress, private DPAPI storage, explicit read/import, current registry scope revalidation, conflict/stale/duplicate rules, lost signed receipt retry. Actual host Java/C++ localhost signed encrypted tests passed. Windows runtime and actual production not exercised; no WebView/Node dependencies in delivered GUI/worker.
+
+## Successor reciprocal PC-to-phone stats worker
+Exact source `7bdffbfdba676617877d8df44e49eaeb36170c87`, binary 1,558,016B, SHA256 `ee735ed1db0d364db620656695869adfb550d0382cde69d96383cee20b7b3583`. Extends explicit sender profile/source/day with pinned DPAPI reader, protected stable source UUID/revision, aggregate-only opt-in apps, dedicated encrypted queue/list/retry, acknowledged-only prune. Actual C++→Java encrypted host receiver gate, lost ACK, stale/conflict/tamper/revoke passed. Android receiver source `55d3031e169b89c3d04f7c362ab800f43918061b`. Physical Windows/Android runtime remains unverified.
