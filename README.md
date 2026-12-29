@@ -27,3 +27,6 @@ See MEDIA-NATIVE.md for the newer explicit native worker media controls, bounded
 
 ## Selected download candidate branch
 See MEDIA-DOWNLOAD.md for scope-bound verified ranges, explicit folder selection and separate save/readback gate. This supersedes the prior note that complete local selected-file assembly is not implemented only when paired with the exact new range worker. Native Windows runtime and live video stream are not verified in this cloud build.
+
+## Scoped folder candidate branch
+See MEDIA-FOLDERS.md for the verified navigate capability, discovered breadcrumb and folder-specific pagination. Flat grants remain unchanged. `experiments/PLAYBACK-DESIGN.md` records the in-box Media Foundation route and actual signed bounded byte-cache host decode proof. No playback control is enabled in the product; Windows runtime/network playback and actual phone SAF browsing remain unverified.
