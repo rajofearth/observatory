@@ -28,7 +28,7 @@ final class MediaBrowseStore {
     private static Snapshot cached;
     private static SharedPreferences pref(Context c){return c.getSharedPreferences(PREF,Context.MODE_PRIVATE);}
     static Intent picker(){return new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION).putExtra(Intent.EXTRA_LOCAL_ONLY,true);}
-    static boolean allowedTree(Uri u){return u!=null&&"content".equals(u.getScheme())&&"com.android.externalstorage.documents".equals(u.getAuthority())&&DocumentsContract.isTreeUri(u);}
+    static boolean allowedTree(Uri u){return u!=null&&MediaBrowseProtocol.localTree(u.getScheme(),u.getAuthority(),DocumentsContract.isTreeUri(u));}
     private static boolean readGranted(Context c,Uri root){for(UriPermission p:c.getContentResolver().getPersistedUriPermissions())if(root.equals(p.getUri())&&p.isReadPermission())return true;return false;}
     private static Scope decode(JSONObject j)throws Exception{
         Set<String> ops=new HashSet<>();JSONArray a=j.getJSONArray("ops");for(int i=0;i<a.length();i++)ops.add(a.getString(i));
@@ -68,9 +68,8 @@ final class MediaBrowseStore {
     }
     /** Durable idempotency: record before reading private content. A failed request requires new ID; never re-read on replay. */
     static synchronized boolean claim(Context c,Scope scope,JSONObject request)throws Exception{
-        current(c,scope);String id=request.getString("id"),hash=RelayHttp.hash(request);String sealed=pref(c).getString("requests",null);
-        JSONObject rows=sealed==null?new JSONObject():new JSONObject(Store.get(c).open(sealed));if(rows.has(id)){if(!rows.getString(id).equals(hash))throw new SecurityException("Conflicting request ID");return false;}
-        if(rows.length()>=1000)throw new IOException("Media request limit; renew grant");rows.put(id,hash);
+        current(c,scope);String sealed=pref(c).getString("requests",null);
+        JSONObject rows=sealed==null?new JSONObject():new JSONObject(Store.get(c).open(sealed));if(!MediaBrowseProtocol.claim(rows,request))return false;
         if(!pref(c).edit().putString("requests",Store.get(c).seal(rows.toString())).commit())throw new IOException("Could not record request");return true;
     }
     private static final String[] PROJECTION={DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE,DocumentsContract.Document.COLUMN_SIZE,DocumentsContract.Document.COLUMN_LAST_MODIFIED};
@@ -96,7 +95,7 @@ final class MediaBrowseStore {
         current(c,s);try(Cursor cur=c.getContentResolver().query(u,PROJECTION,null,null,null)){if(cur==null||!cur.moveToFirst())throw new FileNotFoundException("Media unavailable");MediaBrowseProtocol.Entry e=row(cur,s,u);if(e==null)throw new FileNotFoundException("Not scoped media");return e;}
     }
     private static Uri selected(Context c,Scope s,Snapshot ss,String id,String rev)throws Exception{
-        ss.catalog.item(id,rev);Uri u=ss.handles.get(id);if(u==null)throw new FileNotFoundException("Unknown media");if(!actual(c,s,u).revision.equals(rev))throw new SecurityException("Media revision changed");return u;
+        ss.catalog.item(id,rev);Uri u=ss.handles.get(id);if(u==null)throw new FileNotFoundException("Unknown media");Uri root=DocumentsContract.buildDocumentUriUsingTree(s.tree,DocumentsContract.getTreeDocumentId(s.tree));if(!DocumentsContract.isChildDocument(c.getContentResolver(),root,u))throw new SecurityException("Outside granted tree");if(!actual(c,s,u).revision.equals(rev))throw new SecurityException("Media revision changed");return u;
     }
     static JSONObject thumbnail(Context c,Scope s,Snapshot ss,String id,String rev)throws Exception{
         if(!s.grant.ops.contains("thumbnail"))throw new SecurityException("Thumbnail disabled");Uri u=selected(c,s,ss,id,rev);
@@ -117,6 +116,6 @@ final class MediaBrowseStore {
     }
     static void allowQueued(Context c,RelayFileQueue.Transfer t)throws Exception{
         JSONObject marker=t.mediaPurpose();if(marker==null)return;Scope scope=load(c);
-        if(scope==null||!scope.grant.id.equals(marker.getString("scope"))||!scope.grant.to.equals(t.to())||System.currentTimeMillis()>=marker.getLong("expires_ms"))throw new SecurityException("Queued media grant revoked or expired");
+        if(!MediaBrowseProtocol.queuedAllowed(scope==null?null:scope.grant,marker.getString("scope"),t.to(),marker.getLong("expires_ms"),System.currentTimeMillis()))throw new SecurityException("Queued media grant revoked or expired");
     }
 }

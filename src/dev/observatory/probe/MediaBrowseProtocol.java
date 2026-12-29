@@ -20,26 +20,37 @@ final class MediaBrowseProtocol {
         boolean permits(String peer,String scope,String op,long now){return to.equals(peer)&&id.equals(scope)&&ops.contains(op)&&now>=issued-SKEW&&now<expires;}
         JSONObject document()throws Exception{return base("grant",RelayCrypto.newId(),id,from,to,issued,expires).put("label",label).put("ops",new JSONArray(ops)).put("max_page",MAX_PAGE).put("max_thumbnail_bytes",MAX_THUMB).put("max_range_bytes",MAX_RANGE);}
     }
+    static boolean localTree(String scheme,String authority,boolean tree){return tree&&"content".equals(scheme)&&"com.android.externalstorage.documents".equals(authority);}
+    static boolean queuedAllowed(Grant g,String scope,String peer,long responseExpiry,long now){return g!=null&&g.id.equals(scope)&&g.to.equals(peer)&&now>=g.issued-SKEW&&now<g.expires&&now<responseExpiry;}
+    static boolean claim(JSONObject rows,JSONObject request)throws Exception{
+        String id=request.getString("id"),hash=RelayHttp.hash(request);if(!RelayCrypto.uuid(id))throw new SecurityException("Request ID");
+        if(rows.has(id)){if(!rows.getString(id).equals(hash))throw new SecurityException("Conflicting request ID");return false;}
+        if(rows.length()>=1000)throw new IOException("Media request limit");rows.put(id,hash);return true;
+    }
+    static long integer(JSONObject o,String key)throws Exception{
+        Object value=o.get(key);if(!(value instanceof Number))throw new SecurityException("Integer required");
+        Number n=(Number)value;long x=n.longValue();if(n.doubleValue()!=x||Math.abs(n.doubleValue())>9007199254740991d)throw new SecurityException("Unsafe integer");return x;
+    }
     static JSONObject base(String type,String id,String scope,String from,String to,long issued,long expires)throws JSONException{return new JSONObject().put("v",1).put("type",type).put("id",id).put("scope",scope).put("from",from).put("to",to).put("issued_ms",issued).put("expires_ms",expires);}
     static JSONObject sign(JSONObject doc,RelayCrypto.Identity id)throws Exception{if(!id.peer.id.equals(doc.getString("from")))throw new SecurityException("Sender mismatch");return new JSONObject().put("doc",doc).put("signature",RelayCrypto.sign(id.signing.getPrivate(),"OBS1-MEDIA",doc));}
     static String name(JSONObject doc)throws Exception{return "obs-media-"+doc.getString("id")+".json";}
     static JSONObject verify(JSONObject envelope,RelayCrypto.Peer sender,RelayCrypto.Identity recipient,long now)throws Exception{
-        RelayPairing.exact(envelope,"doc","signature");JSONObject d=envelope.getJSONObject("doc");String type=d.getString("type");long issued=d.getLong("issued_ms"),expires=d.getLong("expires_ms");
-        if(d.getInt("v")!=1||!RelayCrypto.uuid(d.getString("id"))||!RelayCrypto.uuid(d.getString("scope"))||!sender.id.equals(d.getString("from"))||!recipient.peer.id.equals(d.getString("to"))||!sender.identity.equals(recipient.peer.identity)||issued<=0||issued>now+SKEW||expires<=now||expires<=issued||expires-issued>("grant".equals(type)?GRANT_MS:REQUEST_MS)||!RelayCrypto.verify(sender.signing,"OBS1-MEDIA",d,envelope.getString("signature")))throw new SecurityException("Invalid signed media control");
+        RelayPairing.exact(envelope,"doc","signature");JSONObject d=envelope.getJSONObject("doc");String type=d.getString("type");long issued=integer(d,"issued_ms"),expires=integer(d,"expires_ms");
+        if(integer(d,"v")!=1||!RelayCrypto.uuid(d.getString("id"))||!RelayCrypto.uuid(d.getString("scope"))||!sender.id.equals(d.getString("from"))||!recipient.peer.id.equals(d.getString("to"))||!sender.identity.equals(recipient.peer.identity)||issued<=0||issued>now+SKEW||expires<=now||expires<=issued||expires-issued>("grant".equals(type)?GRANT_MS:REQUEST_MS)||!RelayCrypto.verify(sender.signing,"OBS1-MEDIA",d,envelope.getString("signature")))throw new SecurityException("Invalid signed media control");
         if("request".equals(type)){RelayPairing.exact(d,"v","type","id","scope","from","to","issued_ms","expires_ms","op","args");requestArgs(d.getString("op"),d.getJSONObject("args"));}
         else if("grant".equals(type)){RelayPairing.exact(d,"v","type","id","scope","from","to","issued_ms","expires_ms","label","ops","max_page","max_thumbnail_bytes","max_range_bytes");Set<String> ops=new HashSet<>();JSONArray a=d.getJSONArray("ops");for(int i=0;i<a.length();i++)if(!ops.add(a.getString(i)))throw new SecurityException("Duplicate scope");new Grant(d.getString("scope"),sender.id,recipient.peer.id,d.getString("label"),issued,expires,ops);if(d.getInt("max_page")!=MAX_PAGE||d.getInt("max_thumbnail_bytes")!=MAX_THUMB||d.getInt("max_range_bytes")!=MAX_RANGE)throw new SecurityException("Unsupported limits");}
         else if("response".equals(type)){RelayPairing.exact(d,"v","type","id","scope","from","to","issued_ms","expires_ms","op","status","data");if(!OPS.contains(d.getString("op"))||!Arrays.asList("ok","denied","stale","not_found","unsupported").contains(d.getString("status")))throw new SecurityException("Response schema");}
         else if("revoke".equals(type))RelayPairing.exact(d,"v","type","id","scope","from","to","issued_ms","expires_ms");else throw new SecurityException("Unknown action");return d;
     }
     static void requestArgs(String op,JSONObject a)throws Exception{
-        if("list".equals(op)){RelayPairing.exact(a,"cursor","limit");int n=a.getInt("limit");if(n<1||n>MAX_PAGE)throw new SecurityException("Page limit");if(!a.isNull("cursor")&&!a.getString("cursor").matches("[0-9a-f]{64}:[0-9]{1,4}:[0-9a-f]{64}"))throw new SecurityException("Invalid cursor");return;}
-        if("range".equals(op)){RelayPairing.exact(a,"item_id","revision","offset","length");long n=a.getLong("offset"),l=a.getLong("length");if(n<0||l<1||l>MAX_RANGE||n>Long.MAX_VALUE-l)throw new SecurityException("Invalid range");}
+        if("list".equals(op)){RelayPairing.exact(a,"cursor","limit");long n=integer(a,"limit");if(n<1||n>MAX_PAGE)throw new SecurityException("Page limit");if(!a.isNull("cursor")&&!a.getString("cursor").matches("[0-9a-f]{64}:[0-9]{1,4}:[0-9a-f]{64}"))throw new SecurityException("Invalid cursor");return;}
+        if("range".equals(op)){RelayPairing.exact(a,"item_id","revision","offset","length");long n=integer(a,"offset"),l=integer(a,"length");if(n<0||l<1||l>MAX_RANGE||n>Long.MAX_VALUE-l)throw new SecurityException("Invalid range");}
         else if("thumbnail".equals(op))RelayPairing.exact(a,"item_id","revision");else throw new SecurityException("Unknown action");
         if(!RelayCrypto.uuid(a.getString("item_id"))||!a.getString("revision").matches("[0-9a-f]{64}"))throw new SecurityException("Opaque handle required");
     }
     static JSONObject response(JSONObject req,Grant g,String status,JSONObject data,long now)throws Exception{
-        if(!g.permits(req.getString("from"),req.getString("scope"),req.getString("op"),now))throw new SecurityException("Scope inactive");
-        return base("response",req.getString("id"),g.id,g.from,g.to,now,Math.min(now+REQUEST_MS,g.expires)).put("op",req.getString("op")).put("status",status).put("data",data);
+        if(now>=integer(req,"expires_ms")||!g.permits(req.getString("from"),req.getString("scope"),req.getString("op"),now))throw new SecurityException("Scope inactive");
+        return base("response",req.getString("id"),g.id,g.from,g.to,now,Math.min(Math.min(now+REQUEST_MS,g.expires),integer(req,"expires_ms"))).put("op",req.getString("op")).put("status",status).put("data",data);
     }
     static byte[] hmac(byte[] key,String value)throws Exception{Mac m=Mac.getInstance("HmacSHA256");m.init(new SecretKeySpec(key,"HmacSHA256"));return m.doFinal(RelayCrypto.bytes(value));}
     static String opaqueId(byte[] key,String localHandle)throws Exception{byte[] b=hmac(key,"media-id\n"+localHandle);b[6]=(byte)((b[6]&15)|0x40);b[8]=(byte)((b[8]&63)|0x80);java.nio.ByteBuffer raw=java.nio.ByteBuffer.wrap(b);return new UUID(raw.getLong(),raw.getLong()).toString();}

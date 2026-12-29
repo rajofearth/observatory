@@ -44,7 +44,7 @@ final class MediaBrowseController {
         if(!"request".equals(d.getString("type"))||!scope.grant.permits(d.getString("from"),d.getString("scope"),d.getString("op"),System.currentTimeMillis()))throw new SecurityException("Scope denied");return d;
     }
     private JSONObject result(JSONObject request)throws Exception{
-        MediaBrowseStore.current(app,scope);String op=request.getString("op"),status="ok";JSONObject a=request.getJSONObject("args"),data=new JSONObject();
+        MediaBrowseStore.current(app,scope);if(System.currentTimeMillis()>=request.getLong("expires_ms"))throw new SecurityException("Request expired");String op=request.getString("op"),status="ok";JSONObject a=request.getJSONObject("args"),data=new JSONObject();
         try{MediaBrowseStore.Snapshot snapshot=MediaBrowseStore.snapshot(app,scope,"list".equals(op)&&a.isNull("cursor"));
             if("list".equals(op))data=snapshot.catalog.page(a.isNull("cursor")?null:a.getString("cursor"),a.getInt("limit"));
             else if("thumbnail".equals(op))data=MediaBrowseStore.thumbnail(app,scope,snapshot,a.getString("item_id"),a.getString("revision"));
@@ -57,7 +57,7 @@ final class MediaBrowseController {
         MediaBrowseStore.current(app,scope);int accepted=0,processed=0;
         File[] existing=controls().listFiles((d,n)->n.endsWith(".sealed"));int count=existing==null?0:existing.length;if(count>1000)throw new IOException("Media inbox limit");
         for(RelayIncoming.Item item:relay.inbox()){
-            if(accepted>=MAX_PER_RUN||!desktop.peer.id.equals(item.sender.peer.id)||!"file".equals(item.manifest.getString("kind")))continue;
+            if(count+accepted>=1000||accepted>=MAX_PER_RUN||!desktop.peer.id.equals(item.sender.peer.id)||!"file".equals(item.manifest.getString("kind")))continue;
             RelayIncoming.Meta meta=relay.metadata(item);if(!MediaBrowseProtocol.MIME.equals(meta.mime)||meta.length>MediaBrowseProtocol.MAX_REQUEST)continue;
             File local=controlFile(item.id());
             try{relay.receiveMediaControl(item,scope,new ControlDestination(item));}catch(Exception e){if(!local.isFile())continue;}
