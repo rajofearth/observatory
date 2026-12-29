@@ -1,0 +1,7 @@
+# Native relay dependency (QA only)
+Source: separate native relay Git artifact, source commit 99a556771b26c2e909a8a2eee5bd5e28b5a068fc, Windows ARM64 C++17/CNG/NCrypt/WinHTTP/DPAPI.
+- Observatory-Relay-Native-WireQA-arm64.exe: 704512 bytes, SHA-256 308e7a67ab21c90d293c0193afe254295468c2a0bf733829ad34aee702bb601c, test-only fixed offline vector; no actual network.
+- tests/fixtures/relay-vector-v1.json: exact 9899-byte known synthetic test keys ONLY, SHA-256 d0413f81996f67c7289d691a9a2faefb7af524a6b57e66fa2cecb43900447e4e. Never enroll or use its identities in production.
+- Offline QA CLI is narrow-argv; resolved fixture path is restricted to ASCII, drive-rooted, shorter than 260 chars, canonical file handle locked against write/delete; exact vector hash checked before launch. Product native file API supports wide paths, independent of this synthetic helper.
+- Native static production library and loopback QA runner are separate module outputs, not linked or launched implicitly. Loopback runner exact SHA d0fecdf457b662f17b63659be7abc2f4885633e98538ca629b774b6cb0011d22; future owner-approved synthetic host test only.
+- Host native C++ and actual Node backend interoperability passed in the separate module; backend Node is test infrastructure, not desktop app dependency. Current native UI launches only offline fixed fixture helper when explicitly requested. Live enrollment, actual Windows CNG/DPAPI/WinHTTP runtime QA and physical transfer UI remain gated. Do not infer delivery from offline vector success.

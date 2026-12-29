@@ -10,3 +10,5 @@ CXX="${CXX:-g++}"
 "$T/model"
 "$CXX" -std=c++17 -O2 -Wall -Wextra tests/stats_test.cpp -o "$T/stats" -ldl
 "$T/stats"
+"$CXX" -std=c++17 -O2 -Wall -Wextra tests/wire_result_test.cpp -o "$T/wire-result"
+"$T/wire-result"
