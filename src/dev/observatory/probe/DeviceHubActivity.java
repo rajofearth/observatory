@@ -23,7 +23,7 @@ public final class DeviceHubActivity extends Activity {
     @Override public void onCreate(Bundle b){super.onCreate(b);ui=new DeviceUi(this);ui.bars();if(b!=null){tab=b.getInt("tab");selectedDevice=b.getString("selected","");pendingTrash=b.getParcelable("trash");statsDay=LocalDate.parse(b.getString("stats_day",LocalDate.now().toString()));}else tab=Math.max(0,Math.min(2,getIntent().getIntExtra("tab",0)));if(tab==2){startActivity(new Intent(this,RelayTransferActivity.class));finish();return;}
         root=ui.col();root.setPadding(ui.dp(18),ui.dp(8),ui.dp(18),ui.dp(12));root.setBackgroundColor(ui.bg);
         TextView back=ui.text("‹  Observatory",14,ui.green,true);back.setMinHeight(ui.dp(48));back.setGravity(Gravity.CENTER_VERTICAL);back.setOnClickListener(v->finish());back.setFocusable(true);ui.add(root,back,0);
-        ui.add(root,ui.text("Devices",28,ui.ink,true),3);nav=new LinearLayout(this);String[] labels={"Devices","Media","Transfers"};for(int i=0;i<3;i++){final int k=i;Button btn=ui.button(labels[i],tab==i,()->{if(k==2){startActivity(new Intent(this,RelayTransferActivity.class));return;}tab=k;render();});LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);if(i>0)p.leftMargin=ui.dp(5);nav.addView(btn,p);}ui.add(root,nav,12);
+        ui.add(root,ui.text("Devices",28,ui.ink,true),3);nav=new LinearLayout(this);String[] labels={"Devices","Media","Transfers"};for(int i=0;i<3;i++){final int k=i;Button btn=ui.button(labels[i],tab==i,()->{if(k==2){startActivity(new Intent(this,RelayTransferActivity.class));return;}if(tab==k)return;tab=k;render();});LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);if(i>0)p.leftMargin=-ui.dp(1);nav.addView(btn,p);}ui.add(root,nav,12);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);content=ui.col();content.setPadding(0,ui.dp(8),0,ui.dp(20));scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);render();
     }
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("tab",tab);b.putString("selected",selectedDevice);b.putParcelable("trash",pendingTrash);b.putString("stats_day",statsDay.toString());}
@@ -31,7 +31,7 @@ public final class DeviceHubActivity extends Activity {
     @Override protected void onDestroy(){alive=false;generation++;worker.shutdown();super.onDestroy();}
     private void showNotice(String s){notice=s;render();}
     private void render(){
-        if(!alive)return;for(int i=0;i<nav.getChildCount();i++){Button b=(Button)nav.getChildAt(i);b.setBackground(ui.rounded(i==tab?ui.green:ui.soft,12));b.setTextColor(i==tab?(ui.dark?0xff11251b:0xffffffff):ui.green);}final int ticket=++generation;content.removeAllViews();if(!notice.isEmpty())ui.add(content,ui.text(notice,13,ui.green,true),4);
+        if(!alive)return;for(int i=0;i<nav.getChildCount();i++){Button b=(Button)nav.getChildAt(i);ui.styleSegment(b,i==tab,i,nav.getChildCount());}final int ticket=++generation;content.removeAllViews();if(!notice.isEmpty())ui.add(content,ui.text(notice,13,ui.green,true),4);
         ui.add(content,ui.text("Opening local data…",13,ui.muted,false),8);
         final int target=tab;final LocalDate selectedDay=statsDay;final String deviceId=selectedDevice;worker.submit(()->{RelayCrypto.Identity local=null;RelayRegistry reg=null;List<MediaShelf.Item> items=Collections.emptyList();List<RelayFileQueue.Transfer> transfers=Collections.emptyList();JSONObject phone=null;SignedStats remote=null;String error="";
             try{local=RelayLocal.identity(this);reg=RelayLocal.registry(this);if(target==1)items=MediaShelf.items(this);if(target==2)transfers=RelayFileQueue.list(new File(getFilesDir(),"device-transfers"));
@@ -42,13 +42,14 @@ public final class DeviceHubActivity extends Activity {
     }
     private static boolean approved(RelayRegistry r,RelayCrypto.Identity i){try{return r!=null&&i!=null&&r.own(i)!=null;}catch(Exception e){return false;}}
     private void devices(JSONObject phone,SignedStats remote){
-        LinearLayout summary=ui.card(content,6);ui.add(summary,ui.text("Your devices",18,ui.ink,true),0);
-        if(self==null){ui.add(summary,ui.text("Pair using a short-lived owner-signed invitation. Keys stay encrypted on this phone.",13,ui.muted,false),7);ui.add(summary,ui.button("Connect device",true,()->startActivity(new Intent(this,RelayPairActivity.class))),10);ui.add(summary,ui.button("Create phone identity",true,()->{if(working)return;working=true;worker.submit(()->{String message;try{RelayLocal.create(this);message="Phone identity created.";}catch(Exception e){message="Could not create device identity.";}final String msg=message;runOnUiThread(()->{working=false;showNotice(msg);});});}),12);return;}
-        ui.add(summary,ui.text(registry==null?"Phone identity created · not paired":approved(registry,self)?"Owner registry verified · version "+registry.version:"Owner registry verified · this phone is no longer approved",13,ui.muted,false),7);
-        ui.add(summary,ui.button("Connect or manage relay",true,()->startActivity(new Intent(this,RelayPairActivity.class))),12);
+        LinearLayout summary=ui.card(content,6);ui.add(summary,ui.text("Your devices",20,ui.ink,true),0);
+        boolean paired=approved(registry,self);ui.add(summary,ui.badge(paired?"Trusted owner verified":"Not paired",paired),8);
+        ui.add(summary,ui.text("This phone",16,ui.ink,true),12);
+        ui.add(summary,ui.text(paired?"Android · local data available":"Android · connect to share files and summaries",13,ui.muted,false),4);
+        if(paired)for(RelayRegistry.Device d:registry.devices.values())if(!d.revoked&&!d.peer.id.equals(self.peer.id)){ui.divider(summary);ui.add(summary,ui.text(d.peer.name,16,ui.ink,true),0);ui.add(summary,ui.text(d.kind.equals("desktop")?"Computer · approved":"Approved device",13,ui.muted,false),5);}
+        ui.add(summary,ui.button(paired?"Manage connection":"Connect device",true,()->startActivity(new Intent(this,RelayPairActivity.class))),12);
         ui.add(summary,ui.button("Audio journal",false,()->startActivity(new Intent(this,AudioJournalActivity.class))),7);
-
-        ui.add(summary,ui.text("Confirm the owner fingerprint independently. No device is trusted from an unsigned file.",12,ui.muted,false),7);
+        if(self==null)return;
         LinearLayout stats=ui.card(content,14);ui.add(stats,ui.text("Device stats · "+statsDay,18,ui.ink,true),0);
         LinearLayout dates=new LinearLayout(this);Button prev=ui.button("Previous day",false,()->{if(!working){statsDay=statsDay.minusDays(1);render();}}),next=ui.button("Next day",false,()->{if(!working&&statsDay.isBefore(LocalDate.now())){statsDay=statsDay.plusDays(1);render();}});
         dates.addView(prev,new LinearLayout.LayoutParams(0,-2,1));LinearLayout.LayoutParams nextParams=new LinearLayout.LayoutParams(0,-2,1);nextParams.leftMargin=ui.dp(6);dates.addView(next,nextParams);ui.add(stats,dates,8);prev.setEnabled(!working);next.setEnabled(!working&&statsDay.isBefore(LocalDate.now()));
@@ -75,18 +76,18 @@ public final class DeviceHubActivity extends Activity {
 
         if(approved(registry,self))ui.add(stats,ui.button("Share day summary with desktop",false,()->startActivity(new Intent(this,StatsExportActivity.class))),10);
         ui.add(stats,ui.text("Device durations stay separate; overlapping usage is not added as unique time.",12,ui.muted,false),10);
-        ui.add(content,ui.text("Relay connection is managed in Connect or manage relay.",13,ui.muted,false),12);
+
     }
     private void receiveDay(){if(working||selectedDevice.isEmpty())return;String id=selectedDevice,date=statsDay.toString();working=true;notice="Checking selected desktop and date…";render();worker.submit(()->{String status;try{int n=RelayMobileSession.connected(this).receiveStatsDay(id,date);status=n==0?"No matching summary waiting. Saved summaries remain available.":n+" signed summary transfer(s) verified and stored."; }catch(Exception e){status="Could not complete selected summary receive. Verified saved summaries remain intact; try again.";}final String message=status;runOnUiThread(()->{if(alive){working=false;showNotice(message);}});});}
     private static String duration(Long ms){if(ms==null)return "—";long min=ms/60000;return min/60+"h "+min%60+"m";}
     private void media(List<MediaShelf.Item> list){
-        LinearLayout access=ui.card(content,6);ui.add(access,ui.text("Media you choose",18,ui.ink,true),0);ui.add(access,ui.text("Only files selected in the Android picker are visible here. No background gallery scan.",13,ui.muted,false),6);ui.add(access,ui.button("Choose photos or videos",true,()->startActivityForResult(MediaShelf.picker(),MEDIA)),10);ui.add(access,ui.button("Share folder with desktop",false,()->startActivity(new Intent(this,MediaShareActivity.class))),8);
-        if(list.isEmpty()){ui.add(content,ui.text("No media handles granted yet.",14,ui.muted,false),16);return;}
+        LinearLayout access=ui.card(content,6);ui.add(access,ui.text("Your media",18,ui.ink,true),0);ui.add(access,ui.text("Choose the photos and videos you want to access here. Others stay private.",13,ui.muted,false),6);ui.add(access,ui.button("Choose photos or videos",true,()->startActivityForResult(MediaShelf.picker(),MEDIA)),10);ui.add(access,ui.button("Share folder with desktop",false,()->startActivity(new Intent(this,MediaShareActivity.class))),8);
+        if(list.isEmpty()){ui.add(content,ui.text("No media selected yet.",14,ui.muted,false),16);return;}
         for(MediaShelf.Item item:list){LinearLayout card=ui.card(content,9);LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
             ImageView thumb=new ImageView(this);thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);thumb.setBackground(ui.rounded(ui.soft,8));row.addView(thumb,new LinearLayout.LayoutParams(ui.dp(64),ui.dp(64)));
             LinearLayout info=ui.col();LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(0,-2,1);ip.leftMargin=ui.dp(12);row.addView(info,ip);ui.add(info,ui.text(item.name,15,ui.ink,true),0);ui.add(info,ui.text((item.mime==null?"Access unavailable":item.mime)+(item.bytes==null?"":" · "+DeviceUi.size(item.bytes)),12,ui.muted,false),5);ui.add(card,row,0);
             if(item.mime!=null){worker.submit(()->{try{Bitmap bitmap=getContentResolver().loadThumbnail(item.uri,new Size(ui.dp(72),ui.dp(72)),null);runOnUiThread(()->{if(alive&&thumb.isAttachedToWindow())thumb.setImageBitmap(bitmap);});}catch(Exception ignored){}});ui.add(card,ui.button("Send to devices",false,()->{Intent send=new Intent(this,DeviceShareActivity.class).setAction(Intent.ACTION_SEND).setType(item.mime).putExtra(Intent.EXTRA_STREAM,item.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(send);}),8);}
-            ui.add(card,ui.button("Remove from shelf (keep file)",false,()->worker.submit(()->{try{MediaShelf.remove(this,item.uri);runOnUiThread(()->showNotice("Media removed from shelf, original kept."));}catch(Exception e){runOnUiThread(()->showNotice("Could not remove media handle."));}})),6);
+            ui.add(card,ui.button("Remove from list",false,()->worker.submit(()->{try{MediaShelf.remove(this,item.uri);runOnUiThread(()->showNotice("Media removed from shelf, original kept."));}catch(Exception e){runOnUiThread(()->showNotice("Could not remove media handle."));}})),6);
             if(Build.VERSION.SDK_INT>=30&&item.mime!=null)ui.add(card,ui.button("Move original to trash",false,()->trash(item.uri)),6);
         }
     }

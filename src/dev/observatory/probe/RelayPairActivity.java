@@ -17,25 +17,32 @@ public final class RelayPairActivity extends Activity {
     private RelayPairing.Candidate pending;private RelayRegistry registry;private RelayEndpoint endpoint;
     @Override public void onCreate(Bundle b){super.onCreate(b);ui=new DeviceUi(this);ui.bars();
         ScrollView scroll=new ScrollView(this);LinearLayout all=ui.col();all.setPadding(ui.dp(18),ui.dp(10),ui.dp(18),ui.dp(20));all.setBackgroundColor(ui.bg);
-        ui.add(all,ui.button("‹  Devices",false,this::finish),0);ui.add(all,ui.text("Connect devices",28,ui.ink,true),8);message=ui.text("Opening pairing…",13,ui.muted,false);ui.add(all,message,8);body=ui.col();ui.add(all,body,10);scroll.addView(all);setContentView(scroll);reload();
+        ui.add(all,ui.back("‹  Devices",this::finish),0);ui.add(all,ui.text("Connect devices",28,ui.ink,true),8);message=ui.text("Opening pairing…",13,ui.muted,false);ui.add(all,message,8);body=ui.col();ui.add(all,body,10);scroll.addView(all);setContentView(scroll);reload();
     }
     @Override protected void onDestroy(){alive=false;worker.shutdown();super.onDestroy();}
     private void status(String m){notice=m;message.setText(m);}
     private void reload(){if(!alive)return;worker.submit(()->{RelayRegistry r=null;RelayEndpoint e=null;RelayPairing.Candidate c=null;try{r=RelayLocal.registry(this);}catch(Exception ignored){}try{if(r==null)c=RelayLocal.pendingCandidate(this);else e=RelayLocal.endpoint(this);}catch(Exception ignored){}
         final RelayRegistry rg=r;final RelayEndpoint ep=e;final RelayPairing.Candidate p=c;runOnUiThread(()->{if(!alive)return;registry=rg;endpoint=ep;pending=p;busy=false;render();});});}
-    private void render(){if(!alive)return;body.removeAllViews();message.setText(notice.isEmpty()?(registry==null?"Pair only with your trusted owner device.":"Owner identity pinned."):notice);
-        if(registry==null){LinearLayout step=ui.card(body,0);ui.add(step,ui.text("1  Import owner invitation",18,ui.ink,true),0);
-            ui.add(step,ui.text("On your owner device, create a five-minute invitation and open its signed JSON file. Compare the owner fingerprint shown on both devices before accepting.",13,ui.muted,false),7);ui.add(step,ui.button("Choose invitation",true,()->pick(OFFER)),10);
-            LinearLayout proof=ui.card(body,12);ui.add(proof,ui.text("2  Export device request",18,ui.ink,true),0);
-            if(pending==null)ui.add(proof,ui.text("Waiting for a verified invitation.",13,ui.muted,false),7);
-            else{ui.add(proof,ui.text("Compare this exact candidate fingerprint on the owner's approval screen.",13,ui.muted,false),7);ui.add(proof,fingerprint(pending.fingerprint),8);ui.add(proof,ui.button("Save signed candidate request",true,()->startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE,"observatory-pair-request.json").putExtra(Intent.EXTRA_LOCAL_ONLY,true),CANDIDATE)),10);}
-            LinearLayout finish=ui.card(body,12);ui.add(finish,ui.text("3  Import owner approval",18,ui.ink,true),0);ui.add(finish,ui.text("Approve the candidate on the owner device, then choose its signed registry response before the invite expires.",13,ui.muted,false),7);Button b=ui.button("Choose signed approval",true,()->pick(APPROVAL));b.setEnabled(pending!=null&&!busy);ui.add(finish,b,10);
+    private void render(){if(!alive)return;body.removeAllViews();message.setText(notice.isEmpty()?(registry==null?"Pair with a computer you trust.":"Trusted owner verified."):notice);
+        if(registry==null){
+            LinearLayout step=ui.card(body,0);ui.add(step,ui.badge(pending==null?"Step 1 of 3":"Step 2–3 of 3",true),0);
+            if(pending==null){
+                ui.add(step,ui.text("Start with an invitation",22,ui.ink,true),12);
+                ui.add(step,ui.text("Create an invitation on your trusted computer. It expires after five minutes. Choose that signed file here.",14,ui.muted,false),6);
+                Button choose=ui.button("Choose invitation",true,()->pick(OFFER));choose.setEnabled(!busy);ui.add(step,choose,14);
+                ui.section(body,"What happens next",16);LinearLayout guide=ui.card(body,8);ui.add(guide,ui.text("2. Export your device request",16,ui.ink,true),0);ui.add(guide,ui.text("Your computer verifies and approves this phone.",13,ui.muted,false),6);ui.divider(guide);ui.add(guide,ui.text("3. Import the signed approval",16,ui.ink,true),0);ui.add(guide,ui.text("Only an approved device can exchange files.",13,ui.muted,false),6);
+            }else{
+                ui.add(step,ui.text("Approve this phone",22,ui.ink,true),12);
+                ui.add(step,ui.text("Save your device request, open it on the trusted computer, and compare this fingerprint on both screens.",14,ui.muted,false),6);
+                ui.add(step,fingerprint(pending.fingerprint),12);Button save=ui.button("Save device request",true,()->startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE,"observatory-pair-request.json").putExtra(Intent.EXTRA_LOCAL_ONLY,true),CANDIDATE));save.setEnabled(!busy);ui.add(step,save,14);
+                LinearLayout approval=ui.card(body,12);ui.add(approval,ui.text("Already approved?",18,ui.ink,true),0);ui.add(approval,ui.text("Choose the signed approval from your computer before the invitation expires.",13,ui.muted,false),6);Button choose=ui.button("Choose signed approval",true,()->pick(APPROVAL));choose.setEnabled(!busy);ui.add(approval,choose,10);ui.add(body,ui.button("Use another invitation",false,()->pick(OFFER)),10);
+            }
         }else{
-            LinearLayout owner=ui.card(body,0);ui.add(owner,ui.text("Owner verified",18,ui.ink,true),0);ui.add(owner,fingerprint(registry.fingerprint),8);ui.add(owner,ui.text("Registry version "+registry.version,13,ui.muted,false),6);
+            LinearLayout owner=ui.card(body,0);ui.add(owner,ui.badge("Trusted owner verified",true),0);ui.add(owner,ui.text("Owner fingerprint",18,ui.ink,true),10);ui.add(owner,fingerprint(registry.fingerprint),8);ui.add(owner,ui.text("Registry version "+registry.version,13,ui.muted,false),6);
             ui.add(owner,ui.button("Refresh signed registry",false,()->pick(APPROVAL)),10);
             LinearLayout channel=ui.card(body,12);ui.add(channel,ui.text("Relay connection",18,ui.ink,true),0);
-            ui.add(channel,ui.text(endpoint==null?"No current owner-signed HTTPS relay descriptor. Transfers stay on this device.":"Approved endpoint: "+endpoint.origin,13,ui.muted,false),7);
-            ui.add(channel,ui.button(endpoint==null?"Import signed endpoint":"Replace endpoint descriptor",true,()->pick(ENDPOINT)),10);
+            ui.add(channel,ui.text(endpoint==null?"No secure connection configured. Files will stay on this device.":"Approved connection: "+endpoint.origin,13,ui.muted,false),7);
+            ui.add(channel,ui.button(endpoint==null?"Choose connection file":"Replace connection file",true,()->pick(ENDPOINT)),10);
             if(endpoint!=null)ui.add(channel,ui.button("Open transfers",false,()->startActivity(new Intent(this,RelayTransferActivity.class))),8);
         }
     }

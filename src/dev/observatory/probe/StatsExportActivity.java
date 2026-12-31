@@ -31,7 +31,7 @@ public final class StatsExportActivity extends Activity {
         devices=ui.card(body,12);ui.add(devices,ui.text("Choose an approved desktop",16,ui.ink,true),0);
         status=ui.text("Opening paired device list…",13,ui.muted,false);ui.add(body,status,14);
         send=ui.button("Send selected summary",true,this::send);send.setEnabled(false);ui.add(body,send,10);
-        ui.add(body,ui.button("Open transfers",false,()->startActivity(new Intent(this,RelayTransferActivity.class))),8);
+        ui.add(body,ui.button("Open transfers",false,()->startActivity(new Intent(this,RelayTransferActivity.class).putExtra("direction",1))),8);
         load();
     }
     @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("day",day.toString());}

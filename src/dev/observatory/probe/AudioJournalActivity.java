@@ -50,7 +50,7 @@ public final class AudioJournalActivity extends Activity {
         autoStatus=ui.text("Automatic delivery off",13,ui.ink,true);ui.add(peerCard,autoStatus,8);
         autoStop=ui.button("Stop automatic delivery",false,()->{AudioAutoJob.stop(this);autoActive=false;autoConsent.setChecked(false);shareConsent.setChecked(false);refresh();load();});ui.add(peerCard,autoStop,5);autoStop.setVisibility(View.GONE);
         ui.add(peerCard,ui.button("Manage paired devices",false,()->startActivity(new Intent(this,RelayPairActivity.class))),8);
-        ui.add(peerCard,ui.button("Open transfers",false,()->startActivity(new Intent(this,RelayTransferActivity.class))),6);
+        ui.add(peerCard,ui.button("Open transfers",false,()->startActivity(new Intent(this,RelayTransferActivity.class).putExtra("direction",1))),6);
         ui.add(root,ui.text("Recording sessions",20,ui.ink,true),20);
         ui.add(root,ui.text("Durations are the sum of finalized segments, not proof of gapless or complete recordings.",12,ui.muted,false),5);
         list=ui.col();ui.add(root,list,3);refresh();load();
