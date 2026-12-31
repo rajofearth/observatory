@@ -37,6 +37,17 @@ jobs:
           $ErrorActionPreference='Stop'
           & (Join-Path $env:RUNNER_TEMP 'observatory-nearby-qa\Observatory-Nearby-QA.exe')
           if($LASTEXITCODE -ne 0){throw 'Native runtime test failed'}
+      - name: Actual Windows CNG interoperability with Java Nearby protocol
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ZIG="$(cygpath -u "$ZIG")"
+          temp="$(mktemp -d)"; trap 'rm -rf "$temp"' EXIT
+          curl -fsSL --retry 2 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.38.0/ecj-3.38.0.jar -o "$temp/ecj.jar"
+          curl -fsSL --retry 2 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$temp/json.jar"
+          (cd "$temp"; echo '97c566b120009c203a2fc8b291f4a9adbc171cf1ccb70f06f6b4e1828c00ce8e  ecj.jar' | sha256sum -c -; echo '3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  json.jar' | sha256sum -c -)
+          export ECJ_JAR="$temp/ecj.jar" JSON_JAR="$temp/json.jar"
+          bash tools/verify-nearby-windows-java.sh
       - name: Remove compile-only output
         if: always()
         shell: pwsh
