@@ -2,7 +2,7 @@
 
 Local-first, native Android telemetry and personal device insights. Observatory uses Java, Android Views and encrypted SQLite to turn owner-authorized measurements into an inspectable personal dashboard. It is intended for your own device and data, never covert monitoring of other people.
 
-**Current release:** 0.5.0 · Android 10+ (min SDK 29, target SDK 30) · no account required for local collection.
+**Integrated source candidate:** 0.5.3-integration (not a production APK) · Android 10+ (min SDK 29, target SDK 30) · no account required for local collection.
 
 ## What it does
 
@@ -21,7 +21,7 @@ Collection begins only after the owner chooses access and starts it. The motion 
 
 ## Build
 
-The release build expects Bash on Linux/WSL, Java, Eclipse ECJ 3.38.0, Android SDK platform 30 and build tools 35.0.0. Set these local environment variables:
+The release build expects Bash on Linux/WSL, Java, Eclipse ECJ 3.38.0, Android SDK platform 30 and build tools 34.0.0 or 35.0.0 (use the pinned release toolchain when reproducing payload bytes). Set these local environment variables:
 
 | Variable | Purpose |
 | --- | --- |
@@ -33,7 +33,7 @@ The release build expects Bash on Linux/WSL, Java, Eclipse ECJ 3.38.0, Android S
 | KS_PASS | Keystore password supplied securely in the environment |
 | OBSERVATORY_SYNC_ORIGIN | Optional owner-controlled HTTPS origin, no path/port/query/credentials |
 
-Run ./build.sh to produce build/Observatory-v0.5.0.apk. With no sync origin it builds a collector without telemetry upload; no private deployment is contacted by default. The configured origin is not a secret pairing token. Use a unique owner-controlled signing key, and **never** uninstall an earlier installation with history until a portable encrypted backup has been verified. [Migration and update details](references/UPDATE-RELEASE.md).
+Run `./build.sh --unsigned-qa` to compile/package without a signer or live origins, or `./build.sh` with an authorized signer to produce `build/Observatory-v0.5.3-integration.apk`; signing alone does not qualify this branch for production. With no sync origin it builds a collector without telemetry upload; no private deployment is contacted by default. The configured origin is not a secret pairing token. Use a unique owner-controlled signing key, and **never** uninstall an earlier installation with history until a portable encrypted backup has been verified. [Migration and update details](references/UPDATE-RELEASE.md).
 
 ## Optional self-hosted sync
 
@@ -57,4 +57,6 @@ Tests use fictional telemetry; no real account access. The separate offline lab 
 The public history preserves the recovered source commits, original version tags and research branch; deployment identifiers and identifying pilot anecdotes were anonymized before publication, so commit hashes differ from private recovery backups. No signing keys, pairing tokens, personal archives or live reports are included. A code license has not yet been selected; public visibility alone is not permission to redistribute the code. The separately bundled London basemap is derived from OpenStreetMap contributors and distributed under ODbL 1.0, as documented in [map data provenance](references/offline-map.md).
 
 ## Unified source preview
+The current signed mobile release is the map-only version 0.5.2, from `fix/stable-0.5.2-maps`, with manual confirmation in Settings. This integration branch contains additional paired features that still require physical enrollment and safe release verification. See [INTEGRATION-QA.md](INTEGRATION-QA.md).
+
 See [PUBLIC-BUILD.md](PUBLIC-BUILD.md) for fork-safe self-hosting and Windows native legacy QA build. The source build disables upstream update requests unless the builder explicitly specifies their own hostname using OBSERVATORY_UPDATE_HOST. This is a source integration, not a stable release.

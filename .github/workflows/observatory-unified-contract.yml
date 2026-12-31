@@ -1,0 +1,50 @@
+name: Observatory unified source QA
+on:
+  push:
+    branches: ['integration/production-candidate-20261231']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify toolchain and obtain pinned Java dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/observatory-qa"
+          curl --fail --silent --show-error --location --retry 2 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.38.0/ecj-3.38.0.jar -o "$RUNNER_TEMP/observatory-qa/ecj.jar"
+          curl --fail --silent --show-error --location --retry 2 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$RUNNER_TEMP/observatory-qa/json.jar"
+          (cd "$RUNNER_TEMP/observatory-qa"; echo '97c566b120009c203a2fc8b291f4a9adbc171cf1ccb70f06f6b4e1828c00ce8e  ecj.jar' | sha256sum -c -; echo '3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  json.jar' | sha256sum -c -)
+          sdkmanager 'platforms;android-30' 'build-tools;34.0.0'
+          {
+            echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-30/android.jar"
+            echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/34.0.0"
+            echo "ECJ_JAR=$RUNNER_TEMP/observatory-qa/ecj.jar"
+            echo "JSON_JAR=$RUNNER_TEMP/observatory-qa/json.jar"
+          } >> "$GITHUB_ENV"
+          node --version
+          java -version
+      - name: Run Android, backend, relay and bridge regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/verify-lab.sh
+          (cd relay-prototype && node --test test/*.test.mjs)
+          bash tools/verify-relay-pair.sh
+          bash tools/verify-relay-http.sh
+      - name: Unsigned package gate (not installable)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if OBSERVATORY_SYNC_ORIGIN=https://example.invalid ./build.sh --unsigned-qa; then
+            echo 'Unsigned QA incorrectly accepted a live origin' >&2; exit 1
+          fi
+          env -u OBSERVATORY_SYNC_ORIGIN -u OBSERVATORY_UPDATE_HOST ./build.sh --unsigned-qa
+          sha256sum build/*-UNSIGNED-QA.apk
+          # Never sign or distribute this artifact. CI has no signing credentials.

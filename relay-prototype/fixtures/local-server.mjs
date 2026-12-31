@@ -1,0 +1,15 @@
+import {readFile,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createServer} from 'node:http';
+import {createPrivateKey} from 'node:crypto';
+import {createRelay} from '../src/relay.mjs';
+import {DirectoryStore} from '../src/store.mjs';
+import {httpHandler} from '../src/http.mjs';
+const fixture=JSON.parse(await readFile(new URL('./relay-vector-v1.json',import.meta.url),'utf8'));
+if(!fixture.warning.startsWith('SYNTHETIC TEST KEYS ONLY'))throw Error('fixture required');
+const v=fixture.receiver,key=x=>createPrivateKey({key:Buffer.from(x,'base64'),format:'der',type:'pkcs8'}),receiver={id:v.id,signing:{spki:v.sign_spki,privateKey:key(v.sign_private_pkcs8_b64)},encryption:{spki:v.enc_spki,privateKey:key(v.enc_private_pkcs8_b64)}};
+const root=await mkdtemp(join(tmpdir(),'obs-relay-contract-fixture-')),relay=createRelay(new DirectoryStore(root),fixture.owner_pinned,{total_bytes:32*1024*1024,max_transfer_bytes:16*1024*1024,rolling_ops:10000},Date.now,{directDevice:receiver});await relay.bootstrap(fixture.registry);
+const server=createServer(httpHandler(relay)),port=Number(process.env.OBS_RELAY_FIXTURE_PORT||0);if(!Number.isInteger(port)||port<0||port>65535)throw Error('invalid port');
+server.listen(port,'127.0.0.1',()=>console.log(JSON.stringify({ready:true,synthetic:true,origin:'http://127.0.0.1:'+server.address().port,path:'/api/relay'})));
+let closing=false;const clean=()=>{if(closing)return;closing=true;server.close(async()=>{await rm(root,{recursive:true,force:true});process.exit(0);});};process.on('SIGINT',clean);process.on('SIGTERM',clean);setTimeout(clean,15*60000).unref();

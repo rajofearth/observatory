@@ -2,8 +2,8 @@
 set -euo pipefail
 : "${ECJ_JAR:?ECJ compiler}"
 : "${JSON_JAR:?org.json runtime}"
-: "${RELAY_PROTOTYPE:?Isolated synthetic backend source directory}"
 cd "$(dirname "$0")/.."
+RELAY_PROTOTYPE="${RELAY_PROTOTYPE:-$PWD/relay-prototype}"
 tmp="$(mktemp -d)";pid=""
 cleanup(){ if [[ -n "$pid" ]];then kill "$pid" 2>/dev/null || true;wait "$pid" 2>/dev/null || true;fi;rm -rf "$tmp"; };trap cleanup EXIT
 OBS_RELAY_FIXTURE_PORT=0 node "$RELAY_PROTOTYPE/fixtures/local-server.mjs" > "$tmp/server.log" 2>&1 & pid=$!

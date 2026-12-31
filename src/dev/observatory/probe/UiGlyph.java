@@ -7,7 +7,7 @@ import android.graphics.drawable.Drawable;
 final class UiGlyph extends Drawable {
  static final int LEFT=0,RIGHT=1,DOWN=2,DOWNLOAD=3,UPLOAD=4,
   CALL_IN=5,CALL_OUT=6,CALL_MISSED=7,CALL_REJECTED=8,CALL_BLOCKED=9,
-  CALL_VOICEMAIL=10,CALL_EXTERNAL=11,CALL_OTHER=12;
+  CALL_VOICEMAIL=10,CALL_EXTERNAL=11,CALL_OTHER=12,UP=13;
  private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
  private final Path path=new Path();
  private final int size;
@@ -18,6 +18,7 @@ final class UiGlyph extends Drawable {
    case LEFT: poly(14.5f,6,8.5f,12,14.5f,18);break;
    case RIGHT: poly(9.5f,6,15.5f,12,9.5f,18);break;
    case DOWN: poly(6,9,12,15,18,9);break;
+   case UP: poly(6,15,12,9,18,15);break;
    case DOWNLOAD: poly(12,3,12,15);poly(7,10,12,15,17,10);poly(4,16,4,21,20,21,20,16);break;
    case UPLOAD: poly(12,15,12,3);poly(7,8,12,3,17,8);poly(4,16,4,21,20,21,20,16);break;
    case CALL_IN: handset();poly(21,3,14,10);poly(14,4,14,10,20,10);break;

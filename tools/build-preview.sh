@@ -51,6 +51,6 @@ b=root/'build.sh';s=b.read_text().replace(' --manifest AndroidManifest.xml',' -A
 PY
 (cd "$stage" && ./build.sh)
 mkdir -p "$(dirname "$out")"
-cp "$stage/build/Observatory-v0.5.1.apk" "$out"
+cp "$stage/build/Observatory-v0.5.1-preview.apk" "$out"
 "$BUILD_TOOLS/aapt2" dump badging "$out" | head -8
 "$BUILD_TOOLS/apksigner" verify --verbose "$out"

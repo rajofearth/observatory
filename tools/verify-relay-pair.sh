@@ -2,8 +2,8 @@
 set -euo pipefail
 : "${ECJ_JAR:?ECJ compiler}"
 : "${JSON_JAR:?org.json runtime}"
-: "${RELAY_PROTOTYPE:?Actual Node identity backend source}"
 cd "$(dirname "$0")/.."
+RELAY_PROTOTYPE="${RELAY_PROTOTYPE:-$PWD/relay-prototype}"
 tmp=$(mktemp -d);trap 'rm -rf "$tmp"' EXIT
 base=src/dev/observatory/probe
 java -jar "$ECJ_JAR" -warn:none -source 8 -target 8 -cp "$JSON_JAR" -d "$tmp/classes" "$base/"{RelayCrypto,RelayRegistry,RelayPairing,RelayEndpoint}.java tests/dev/observatory/probe/RelayPairingIntegration.java

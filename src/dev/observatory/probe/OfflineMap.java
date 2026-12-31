@@ -12,7 +12,7 @@ import java.util.*;
 final class OfflineMap {
     static final int REQUEST_IMPORT=7421;
     private static final String FILE_NAME="offline-public-map.json.gz";
-    private static OfflineMapData london,imported;
+    private static OfflineMapData london,city,imported;
     private static boolean loaded=false;
     private OfflineMap(){}
     static Intent importIntent(){return new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
@@ -21,16 +21,20 @@ final class OfflineMap {
         if(loaded)return;
         int id=c.getResources().getIdentifier("london_map","raw",c.getPackageName());
         if(id!=0)try(InputStream in=c.getResources().openRawResource(id)){london=OfflineMapData.read(in);}catch(Exception ignored){}
+        int cityId=c.getResources().getIdentifier("sambhajinagar_map","raw",c.getPackageName());
+        if(cityId!=0)try(InputStream in=c.getResources().openRawResource(cityId)){city=OfflineMapData.read(in);}catch(Exception ignored){}
         File file=new File(c.getFilesDir(),FILE_NAME);
         AtomicFile local=new AtomicFile(file);
         try(InputStream in=local.openRead()){imported=OfflineMapData.read(in);}catch(Exception ignored){}
         loaded=true;
     }
-    static synchronized String installedName(){return imported==null?"London sample region":imported.name;}
+    static synchronized String installedName(){return imported==null?"Bundled city + London":imported.name;}
     static synchronized OfflineMapData select(double s,double w,double n,double e){
         if(imported!=null&&imported.covers(s,w,n,e))return imported;
+        if(city!=null&&city.covers(s,w,n,e))return city;
         return london!=null&&london.covers(s,w,n,e)?london:null;
     }
+    static synchronized OfflineMapData overview(){return city!=null?city:london;}
     static String importPack(Context c,Uri uri)throws IOException{
         if(uri==null||!"content".equals(uri.getScheme())||!DocumentsContract.isDocumentUri(c,uri))throw new IOException("Choose a local offline map pack.");
         String authority=uri.getAuthority();
@@ -49,12 +53,16 @@ final class OfflineMap {
         return map.name;
     }
     static final class Projection {
-        final double centerLat,centerLon,cos,scale;final float cx,cy;
+        final double centerLat,centerLon,cos,scale,centerMerc;final float cx,cy;final boolean web;
         Projection(double centerLat,double centerLon,double cos,double scale,float cx,float cy){
-            this.centerLat=centerLat;this.centerLon=centerLon;this.cos=cos;this.scale=scale;this.cx=cx;this.cy=cy;
+            this(centerLat,centerLon,cos,scale,cx,cy,false);
+        }
+        Projection(double centerLat,double centerLon,double cos,double scale,float cx,float cy,boolean web){
+            this.centerLat=centerLat;this.centerLon=centerLon;this.cos=cos;this.scale=scale;this.cx=cx;this.cy=cy;this.web=web;centerMerc=MapTiles.merc(centerLat);
         }
         float x(double lon){return (float)(cx+(lon-centerLon)*cos*scale);}
-        float y(double lat){return (float)(cy-(lat-centerLat)*scale);}
+        float y(double lat){return (float)(cy-(web?(MapTiles.merc(lat)-centerMerc)*cos:(lat-centerLat))*scale);}
+        double latitudeAt(float py){return web?MapTiles.lat(centerMerc+(cy-py)/(cos*scale)):centerLat+(cy-py)/scale;}
     }
     /** Cached native paths; no allocations per pan or zoom frame. */
     static final class Layer {
@@ -66,7 +74,7 @@ final class OfflineMap {
         }
         Layer(OfflineMapData data,Projection projection,int width,int height){
             this.data=data;this.projection=projection;coverage=new RectF(projection.x(data.west),projection.y(data.north),projection.x(data.east),projection.y(data.south));
-            double s=projection.centerLat-(height+100)/projection.scale,n=projection.centerLat+(height+100)/projection.scale;
+            double s=projection.latitudeAt(height+100),n=projection.latitudeAt(-100);
             double w=projection.centerLon-(width+100)/(projection.cos*projection.scale),e=projection.centerLon+(width+100)/(projection.cos*projection.scale);
             for(OfflineMapData.Feature f:data.features){
                 if(!f.intersects(s,w,n,e))continue;
