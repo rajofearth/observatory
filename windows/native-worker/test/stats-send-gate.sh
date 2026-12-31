@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 : "${ANDROID_SOURCE:?exact Android dedicated receiver checkout}" "${RELAY_FIXTURE:?synthetic localhost relay}" "${ECJ_JAR:?verified compiler}" "${JSON_JAR:?verified org.json}"
 mkdir -p build/stats-send-java
 base="$ANDROID_SOURCE/src/dev/observatory/probe"
-java -jar "$ECJ_JAR" -warn:none -source 8 -target 8 -cp "$JSON_JAR" -d build/stats-send-java "$base/"{RelayCrypto,RelayRegistry,RelayPairing,RelayEndpoint,RelayFileQueue,RelayHttp,RelayIncoming,UnifiedStats,StatsExportProtocol,MediaBrowseProtocol,SignedStats}.java "$ANDROID_SOURCE/tests/dev/observatory/probe/RelayMobileTest.java" test/StatsReceiveJavaInterop.java
+java -jar "$ECJ_JAR" -warn:none -source 8 -target 8 -cp "$JSON_JAR" -d build/stats-send-java "$base/"{RelayCrypto,NearbyTrust,NearbyFileExchange,NearbyChunkCache,NearbySocket,NearbyProgress,RelayRegistry,RelayPairing,RelayEndpoint,RelayFileQueue,RelayHttp,RelayIncoming,UnifiedStats,StatsExportProtocol,MediaBrowseProtocol,SignedStats}.java "$ANDROID_SOURCE/tests/dev/observatory/probe/RelayMobileTest.java" test/StatsReceiveJavaInterop.java
 g++ -O1 -std=c++17 -DOBSRELAY_TEST_FIXTURE -Iinclude src/encoding.cpp src/crypto_openssl_test.cpp src/wire.cpp src/client.cpp src/control.cpp src/stats_transport.cpp test/stats_send_interop.cpp -lcrypto -lcurl -ldl -o build/stats-send-interop
 run_gate() (
  root=$(mktemp -d)

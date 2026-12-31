@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 mkdir -p build/control-java
 base="$ANDROID_SOURCE/src/dev/observatory/probe"
 g++ -O1 -std=c++17 -DOBSRELAY_TEST_FIXTURE -Iinclude src/encoding.cpp src/crypto_openssl_test.cpp src/wire.cpp src/client.cpp src/control.cpp test/control_interop.cpp -lcrypto -lcurl -o build/control-interop
-java -jar "$ECJ_JAR" -warn:none -source 8 -target 8 -cp "$JSON_JAR" -d build/control-java "$base/"{RelayCrypto,RelayRegistry,RelayPairing,RelayEndpoint,RelayFileQueue,RelayHttp,RelayIncoming,MediaBrowseProtocol,UnifiedStats}.java "$ANDROID_SOURCE/tests/dev/observatory/probe/RelayMobileTest.java" test/MediaControlInterop.java
+java -jar "$ECJ_JAR" -warn:none -source 8 -target 8 -cp "$JSON_JAR" -d build/control-java "$base/"{RelayCrypto,NearbyTrust,NearbyFileExchange,NearbyChunkCache,NearbySocket,NearbyProgress,RelayRegistry,RelayPairing,RelayEndpoint,RelayFileQueue,RelayHttp,RelayIncoming,MediaBrowseProtocol,UnifiedStats}.java "$ANDROID_SOURCE/tests/dev/observatory/probe/RelayMobileTest.java" test/MediaControlInterop.java
 g++ -O1 -std=c++17 -DOBSRELAY_TEST_FIXTURE -Iinclude src/encoding.cpp src/crypto_openssl_test.cpp src/wire.cpp src/client.cpp src/control.cpp test/download_interop.cpp -lcrypto -lcurl -o build/download-interop
 run_gate() (
  root=$(mktemp -d)

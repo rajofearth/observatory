@@ -22,6 +22,6 @@ else: raise SystemExit('No synthetic loopback server')
 PY
 )
 base=src/dev/observatory/probe
-java -jar "$ECJ_JAR" -warn:none -source 8 -target 8 -cp "$JSON_JAR" -d "$tmp/classes" "$base/"{RelayCrypto,RelayRegistry,RelayPairing,RelayEndpoint,RelayFileQueue,RelayHttp,RelayIncoming,MediaBrowseProtocol,UnifiedStats,StatsExportProtocol,SignedStats,AudioJournalProtocol}.java tests/dev/observatory/probe/{RelayMobileTest,RelayHttpIntegration,MediaBrowseHttpIntegration}.java
+java -jar "$ECJ_JAR" -warn:none -source 8 -target 8 -cp "$JSON_JAR" -d "$tmp/classes" "$base/"{RelayCrypto,NearbyTrust,NearbyFileExchange,NearbyChunkCache,NearbySocket,NearbyProgress,RelayRegistry,RelayPairing,RelayEndpoint,RelayFileQueue,RelayHttp,RelayIncoming,MediaBrowseProtocol,UnifiedStats,StatsExportProtocol,SignedStats,AudioJournalProtocol}.java tests/dev/observatory/probe/{RelayMobileTest,RelayHttpIntegration,MediaBrowseHttpIntegration}.java
 java -ea -cp "$tmp/classes:$JSON_JAR" dev.observatory.probe.RelayHttpIntegration "$port"
 java -ea -cp "$tmp/classes:$JSON_JAR" dev.observatory.probe.MediaBrowseHttpIntegration "$port"
