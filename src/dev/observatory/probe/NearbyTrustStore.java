@@ -24,5 +24,5 @@ final class NearbyTrustStore implements NearbyPairBroker.Trust {
     synchronized List<RelayCrypto.Peer> peers()throws Exception{
         List<RelayCrypto.Peer> out=new ArrayList<>();for(String key:prefs.getAll().keySet())if(key.startsWith("peer-")){RelayCrypto.Peer peer=known(key.substring(5));if(peer!=null)out.add(peer);}return out;
     }
-    synchronized void forget(String id)throws Exception{if(!RelayCrypto.uuid(id))throw new SecurityException("Peer id");if(!prefs.edit().remove("peer-"+id).commit())throw new java.io.IOException("Could not revoke local file trust");}
+    public synchronized void forget(String id)throws Exception{if(!RelayCrypto.uuid(id))throw new SecurityException("Peer id");if(!prefs.edit().remove("peer-"+id).commit())throw new java.io.IOException("Could not revoke local file trust");}
 }
