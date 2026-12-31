@@ -21,10 +21,12 @@ jobs:
           curl --fail --silent --show-error --location --retry 2 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.38.0/ecj-3.38.0.jar -o "$RUNNER_TEMP/observatory-qa/ecj.jar"
           curl --fail --silent --show-error --location --retry 2 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$RUNNER_TEMP/observatory-qa/json.jar"
           (cd "$RUNNER_TEMP/observatory-qa"; echo '97c566b120009c203a2fc8b291f4a9adbc171cf1ccb70f06f6b4e1828c00ce8e  ecj.jar' | sha256sum -c -; echo '3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  json.jar' | sha256sum -c -)
-          sdkmanager 'platforms;android-30' 'build-tools;34.0.0'
+          curl --fail --silent --show-error --location --retry 2 https://dl.google.com/android/repository/platform-30_r03.zip -o "$RUNNER_TEMP/observatory-qa/platform.zip"
+          curl --fail --silent --show-error --location --retry 2 https://dl.google.com/android/repository/build-tools_r34-linux.zip -o "$RUNNER_TEMP/observatory-qa/build-tools.zip"
+          (cd "$RUNNER_TEMP/observatory-qa"; echo 'f3f5b75744dbf6ee6ed3e8174a71e513bfee502d0bc3463ea97e517bff68d84e  platform.zip' | sha256sum -c -; echo 'e858c4b60069d0431051b225d384413b1643e1289b00a4825aed347f25bd510f  build-tools.zip' | sha256sum -c -; unzip -q platform.zip; unzip -q build-tools.zip)
           {
-            echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-30/android.jar"
-            echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/34.0.0"
+            echo "ANDROID_JAR=$RUNNER_TEMP/observatory-qa/android-11/android.jar"
+            echo "BUILD_TOOLS=$RUNNER_TEMP/observatory-qa/android-14"
             echo "ECJ_JAR=$RUNNER_TEMP/observatory-qa/ecj.jar"
             echo "JSON_JAR=$RUNNER_TEMP/observatory-qa/json.jar"
           } >> "$GITHUB_ENV"
