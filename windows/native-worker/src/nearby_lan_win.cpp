@@ -1,5 +1,9 @@
+#ifndef UNICODE
 #define UNICODE
+#endif
+#ifndef _UNICODE
 #define _UNICODE
+#endif
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <winsock2.h>
@@ -18,9 +22,9 @@ string narrow(const wchar_t* w,size_t limit=255){require(w);size_t len=0;while(l
 bool serviceName(const std::wstring& s){const std::wstring suffix=L"._observatory._tcp.local";return s.size()>suffix.size()&&s.size()<=255&&(_wcsicmp(s.substr(s.size()-suffix.size()).c_str(),suffix.c_str())==0);}
 std::wstring serviceKey(const wchar_t* w){if(!w)return {};size_t n=0;while(n<=255&&w[n])++n;if(n>255)return {};std::wstring s(w,n);if(!s.empty()&&s.back()==L'.')s.pop_back();return serviceName(s)?s:std::wstring();}
 }
-LocalLink selectLocalLink(){ULONG len=15000;Bytes mem(len);ULONG result;for(int i=0;i<3;i++){result=GetAdaptersAddresses(AF_INET,GAA_FLAG_SKIP_ANYCAST|GAA_FLAG_SKIP_MULTICAST|GAA_FLAG_SKIP_DNS_SERVER,nullptr,reinterpret_cast<PIP_ADAPTER_ADDRESSES>(mem.data()),&len);if(result!=ERROR_BUFFER_OVERFLOW)break;require(len<=1024*1024,"network adapter bound");mem.resize(len);}require(result==NO_ERROR,"network unavailable");std::vector<LocalLink> links;
- for(auto* a=reinterpret_cast<PIP_ADAPTER_ADDRESSES>(mem.data());a;a=a->Next){if(a->OperStatus!=IfOperStatusUp||(a->IfType!=IF_TYPE_IEEE80211&&a->IfType!=IF_TYPE_ETHERNET_CSMACD)||!a->IfIndex)continue;for(auto* u=a->FirstUnicastAddress;u;u=u->Next){if(!u->Address.lpSockaddr||u->Address.lpSockaddr->sa_family!=AF_INET||u->OnLinkPrefixLength<1||u->OnLinkPrefixLength>30||u->DadState!=IpDadStatePreferred)continue;auto h=ntohl(reinterpret_cast<sockaddr_in*>(u->Address.lpSockaddr)->sin_addr.s_addr);if(privateIPv4(h))links.push_back({h,uint8_t(u->OnLinkPrefixLength),a->IfIndex});}}
- require(links.size()==1,"Connect to one Wi-Fi or Ethernet network");return links.front();}
+LocalLink selectLocalLink(){ULONG len=15000;Bytes mem(len);ULONG result;for(int i=0;i<3;i++){result=GetAdaptersAddresses(AF_INET,GAA_FLAG_SKIP_ANYCAST|GAA_FLAG_SKIP_MULTICAST|GAA_FLAG_SKIP_DNS_SERVER|GAA_FLAG_INCLUDE_GATEWAYS,nullptr,reinterpret_cast<PIP_ADAPTER_ADDRESSES>(mem.data()),&len);if(result!=ERROR_BUFFER_OVERFLOW)break;require(len<=1024*1024,"network adapter bound");mem.resize(len);}require(result==NO_ERROR,"network unavailable");std::vector<LocalLink> wifi,ethernet,defaultEthernet;
+ for(auto* a=reinterpret_cast<PIP_ADAPTER_ADDRESSES>(mem.data());a;a=a->Next){if(a->OperStatus!=IfOperStatusUp||(a->IfType!=IF_TYPE_IEEE80211&&a->IfType!=IF_TYPE_ETHERNET_CSMACD)||!a->IfIndex)continue;for(auto* u=a->FirstUnicastAddress;u;u=u->Next){if(!u->Address.lpSockaddr||u->Address.lpSockaddr->sa_family!=AF_INET||u->OnLinkPrefixLength<1||u->OnLinkPrefixLength>30||u->DadState!=IpDadStatePreferred)continue;auto h=ntohl(reinterpret_cast<sockaddr_in*>(u->Address.lpSockaddr)->sin_addr.s_addr);if(privateIPv4(h)){LocalLink x{h,uint8_t(u->OnLinkPrefixLength),a->IfIndex};if(a->IfType==IF_TYPE_IEEE80211)wifi.push_back(x);else{ethernet.push_back(x);if(a->FirstGatewayAddress)defaultEthernet.push_back(x);}}}}
+ const auto& links=!wifi.empty()?wifi:!defaultEthernet.empty()?defaultEthernet:ethernet;require(links.size()==1,"Connect to one Wi-Fi or Ethernet network");return links.front();}
 struct WindowsLan::Impl:std::enable_shared_from_this<Impl>{
  struct Found{Discovered peer;std::chrono::steady_clock::time_point expiry;};
  LocalLink link;string own;std::wstring instance,host,label;IP4_ADDRESS ip{};PWSTR keys[3]{},values[3]{};std::wstring keyV=L"v",keyId=L"id",keyLabel=L"label",v=L"1",id;

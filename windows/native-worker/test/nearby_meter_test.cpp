@@ -1,0 +1,4 @@
+#include "nearby_meter.hpp"
+#include <iostream>
+using namespace obsnearby;
+int main(){auto id=string("00000000-0000-4000-8000-000000000001");OutboundMeter meter;auto q=J::obj({{"body",J::obj({{"op",J::st("read")}})}});auto data=[&](int i){return J::obj({{"body",J::obj({{"data",J::obj({{"id",J::st(id)},{"index",J::n(i)},{"payload_bytes",J::n(1024*1024+16)}})}})}});};meter.sent(q,data(0),0);meter.sent(q,data(0),500);require(meter.view(id,3*1024*1024,500,false).bytes==1024*1024);meter.sent(q,data(1),1000);auto v=meter.view(id,3*1024*1024,1000,false);require(v.bytes==2*1024*1024&&v.rate>0&&v.eta&&*v.eta==1&&!v.receipt);require(meter.view(id,3*1024*1024,5000,false).rate==0);meter.sent(q,data(2),6000);require(meter.view(id,3*1024*1024,6000,false).bytes==3*1024*1024&&!meter.view(id,3*1024*1024,6000,false).receipt);require(meter.view(id,3*1024*1024,6100,true).receipt);std::cout<<"Native send meter dedup, stale rate, honest ETA and signed-receipt gate PASS\n";}

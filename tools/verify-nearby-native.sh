@@ -12,7 +12,7 @@ r=windows/native-worker
 g++ -std=c++17 -O2 -DOBSRELAY_TEST_FIXTURE -I"$r/include" "$r/test/nearby_java_cross.cpp" "$r/src/encoding.cpp" "$r/src/wire.cpp" "$r/src/crypto_openssl_test.cpp" -lcrypto -o "$temp/nearby-cross"
 "$temp/nearby-cross" "$temp/vector.json"
 
-for test in nearby_frame_test nearby_engine_test; do
+for test in nearby_frame_test nearby_engine_test nearby_meter_test; do
   g++ -std=c++17 -O2 -DOBSRELAY_TEST_FIXTURE -I"$r/include" "$r/test/$test.cpp" "$r/src/encoding.cpp" "$r/src/wire.cpp" "$r/src/crypto_openssl_test.cpp" -lcrypto -o "$temp/$test"
   "$temp/$test"
 done

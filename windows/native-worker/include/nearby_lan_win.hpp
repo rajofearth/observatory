@@ -4,9 +4,13 @@
 #include "nearby_frame.hpp"
 #include <memory>
 namespace obsnearby {
-struct LocalLink {uint32_t address;uint8_t prefix;uint32_t interfaceIndex;}; // host-order IPv4
+struct LocalLink {uint32_t address;uint8_t prefix;uint32_t interfaceIndex;
+#ifdef OBS_NEARBY_TEST_FIXTURE
+ bool fixtureLoopback=false;
+#endif
+}; // host-order IPv4
 struct Discovered {string id,label;uint32_t address;uint16_t port;};
-// Select a unique active Wi-Fi/Ethernet private IPv4 interface; otherwise fail safely.
+// Prefer a unique active private Wi-Fi IPv4 interface, otherwise a unique default-gateway Ethernet interface. Ambiguity fails safely.
 LocalLink selectLocalLink();
 class WindowsLan {
  struct Impl;std::shared_ptr<Impl> p;

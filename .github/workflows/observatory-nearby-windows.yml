@@ -1,0 +1,45 @@
+name: Observatory Nearby native Windows QA
+on:
+  push:
+    branches: ['integration/nearby-windows-foundation-20261231']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Get checksum-pinned Windows compiler
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $zip=Join-Path $env:RUNNER_TEMP 'zig-0.14.1.zip'
+          Invoke-WebRequest 'https://ziglang.org/download/0.14.1/zig-x86_64-windows-0.14.1.zip' -OutFile $zip
+          if((Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower() -ne '554f5378228923ffd558eac35e21af020c73789d87afeabf4bfd16f2e6feed2c'){throw 'Compiler hash mismatch'}
+          Expand-Archive $zip (Join-Path $env:RUNNER_TEMP 'zig')
+          "ZIG=$env:RUNNER_TEMP\zig\zig-x86_64-windows-0.14.1\zig.exe" >> $env:GITHUB_ENV
+      - name: Compile product and isolated Windows QA executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ZIG="$(cygpath -u "$ZIG")"
+          output="$(cygpath -u "$RUNNER_TEMP")/observatory-nearby-qa"
+          bash windows/native-worker/build-nearby-win.sh x86_64 "$output"
+          bash windows/native-ui/build-nearby-dashboard.sh x86_64 "$output"
+          # No signing credentials, no artifact publishing, no release.
+      - name: Run actual Windows DPAPI/CNG and loopback transport
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          & (Join-Path $env:RUNNER_TEMP 'observatory-nearby-qa\Observatory-Nearby-QA.exe')
+          if($LASTEXITCODE -ne 0){throw 'Native runtime test failed'}
+      - name: Remove compile-only output
+        if: always()
+        shell: pwsh
+        run: |
+          $p=Join-Path $env:RUNNER_TEMP 'observatory-nearby-qa'
+          if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Recurse -Force}

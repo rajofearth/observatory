@@ -151,3 +151,7 @@ struct WindowsAudioStore final:AudioStore{
 std::unique_ptr<AudioStore> windowsAudioStore(Crypto&c,const OwnerPin&p,const Device&d,const fs::path&root){return std::make_unique<WindowsAudioStore>(c,p,d,root);}
 
 }
+
+// Nearby-specific storage uses the same audited native filesystem primitives above,
+// but completely separate file-only paths and trust from the owner relay registry.
+#include "nearby_storage_win.inc"
