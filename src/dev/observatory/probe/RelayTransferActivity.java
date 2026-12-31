@@ -12,11 +12,10 @@ import java.util.concurrent.*;
 
 /** Real device queue and explicit incoming document destination. All I/O on one worker. */
 public final class RelayTransferActivity extends Activity {
-    private static final int SAVE=7711;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private DeviceUi ui;private LinearLayout body;private TextView message;private boolean alive=true,busy=false,connected=false;
     private List<RelayFileQueue.Transfer> queue=Collections.emptyList();private List<Incoming> inbox=Collections.emptyList();private RelayRegistry registry;private boolean inboxChecked=false;
-    private Incoming selected;private String notice="";
+    private String notice="";
     static final class Incoming {
         final RelayIncoming.Item item;final RelayIncoming.Meta meta;
         Incoming(RelayIncoming.Item i,RelayIncoming.Meta m){item=i;meta=m;}
@@ -25,7 +24,7 @@ public final class RelayTransferActivity extends Activity {
         List<RelayIncoming.Item> inbox()throws Exception;
         RelayIncoming.Meta metadata(RelayIncoming.Item i)throws Exception;
         boolean retry(RelayFileQueue.Transfer t,RelayFileQueue.Progress p)throws Exception;
-        void saveFile(RelayIncoming.Item i,Intent approved,RelayFileQueue.Progress p)throws Exception;
+        String saveFile(RelayIncoming.Item i,RelayFileQueue.Progress p)throws Exception;
     }
     private Connection connection()throws Exception{return RelayMobileSession.connected(this);}
     @Override public void onCreate(Bundle b){super.onCreate(b);ui=new DeviceUi(this);ui.bars();
@@ -63,7 +62,7 @@ public final class RelayTransferActivity extends Activity {
         if(!connected){ui.add(incoming,ui.text("Pair with your owner device and import its signed relay descriptor first.",13,ui.muted,false),8);ui.add(incoming,ui.button("Open device pairing",false,()->startActivity(new Intent(this,RelayPairActivity.class))),10);}
         else if(inbox.isEmpty())ui.add(incoming,ui.text(inboxChecked?"No verified incoming files in current page.":"Check for files from approved devices.",13,ui.muted,false),8);
         for(Incoming x:inbox){LinearLayout row=ui.card(body,8);ui.add(row,ui.text(x.meta.name,16,ui.ink,true),0);ui.add(row,ui.text(x.item.sender.peer.name+" · "+DeviceUi.size(x.meta.length),13,ui.muted,false),6);
-            boolean hasReceipt=new File(new File(getFilesDir(),"device-incoming-receipts"),x.item.id()+".json").isFile();Button save=ui.button(hasReceipt?"Retry signed receipt":"Save to folder",true,()->{if(hasReceipt)receive(x,null);else choose(x);});save.setEnabled(connected&&!busy);ui.add(row,save,8);}
+            boolean hasReceipt=new File(new File(getFilesDir(),"device-incoming-receipts"),x.item.id()+".json").isFile();ui.add(row,ui.text(RelayDownloadsDestination.LABEL+" · Existing files stay unchanged",12,ui.muted,false),6);Button save=ui.button(hasReceipt?"Retry receipt":"Save file",true,()->receive(x));save.setEnabled(connected&&!busy);ui.add(row,save,8);}
     }
     private void toggleAudio(RelayFileQueue.Transfer t){
         if(busy)return;boolean paused=t.audioCancelled();new AlertDialog.Builder(this).setTitle(paused?"Resume journal delivery?":"Pause journal delivery?")
@@ -87,19 +86,13 @@ public final class RelayTransferActivity extends Activity {
             catch(Exception e){status="Inbox unavailable. No files downloaded.";rows.clear();}
             final List<Incoming> data=rows;final String m=status;runOnUiThread(()->{if(!alive)return;inbox=data;inboxChecked=true;busy=false;show(m);render();});});
     }
-    private void choose(Incoming item){
-        if(busy||!connected)return;selected=item;
-        new AlertDialog.Builder(this).setTitle("Save "+item.meta.name+"?").setMessage("Choose a local folder. A new unique filename is used; existing files are never overwritten. A receipt is sent only after the saved file is verified.")
-            .setNegativeButton("Cancel",(d,w)->selected=null).setPositiveButton("Choose folder",(d,w)->startActivityForResult(RelaySafDestination.picker(),SAVE)).show();
-    }
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request!=SAVE)return;Incoming x=selected;selected=null;
-        if(result!=RESULT_OK||data==null||x==null||busy){show("No file saved.");return;}
-        receive(x,data);
-    }
-    private void receive(Incoming x,Intent data){if(busy||!connected)return;
-        busy=true;show(data==null?"Retrying signed receipt…":"Receiving and verifying file…");render();worker.submit(()->{String outcome;boolean done=false;
-            try{connection().saveFile(x.item,data,n->progress("Receiving",n));outcome="File saved and signed receipt acknowledged.";done=true;}catch(Exception e){outcome="Could not confirm delivery. A finished file is never overwritten; retry receipt or choose another folder.";}
+    private void receive(Incoming x){if(busy||!connected)return;
+        busy=true;show("Receiving and verifying file…");render();worker.submit(()->{String outcome;boolean done=false;
+            try{String name=connection().saveFile(x.item,n->progress("Receiving",n,x.meta.length));outcome=name==null?"File already saved. Receipt confirmed.":"Saved "+name+" to "+RelayDownloadsDestination.LABEL+". Receipt confirmed.";done=true;}
+            catch(RelayDownloadsDestination.ReceiptPending e){outcome="File saved. Receipt pending. Retry to confirm delivery.";}
+            catch(Exception e){outcome="Could not verify the file. Delivery not confirmed. Retry.";}
             final String m=outcome;final boolean ok=done;runOnUiThread(()->{if(!alive)return;busy=false;if(ok){List<Incoming> next=new ArrayList<>(inbox);next.remove(x);inbox=next;}show(m);render();});});
     }
+    private void progress(String label,long n,long total){runOnUiThread(()->{if(alive&&busy)message.setText(label+" · "+DeviceUi.size(n)+" / "+DeviceUi.size(total));});}
     private void progress(String label,long n){runOnUiThread(()->{if(alive&&busy)message.setText(label+" · "+DeviceUi.size(n));});}
 }

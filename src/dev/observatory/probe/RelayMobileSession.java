@@ -1,6 +1,5 @@
 package dev.observatory.probe;
 import android.content.Context;
-import android.content.Intent;
 import java.io.File;
 import java.util.List;
 
@@ -30,9 +29,9 @@ final class RelayMobileSession implements RelayTransferActivity.Connection {
     public RelayIncoming.Meta metadata(RelayIncoming.Item i)throws Exception{checkCurrent();return RelayIncoming.metadata(i,identity);}
     public boolean retry(RelayFileQueue.Transfer t,RelayFileQueue.Progress p)throws Exception{return retry(t,p,()->{});}
     boolean retry(RelayFileQueue.Transfer t,RelayFileQueue.Progress p,RelayHttp.Gate active)throws Exception{checkCurrent();return http.sendOrPoll(t,p,()->{active.verify();checkCurrent();if("audio".equals(t.manifest.optString("kind"))){AudioJournalProtocol.destination(registry,identity,t.to());if(t.audioClip()==null||t.audioCancelled())throw new SecurityException("No active journal staging authority");}MediaBrowseStore.allowQueued(app,t);});}
-    public void saveFile(RelayIncoming.Item i,Intent approvedTree,RelayFileQueue.Progress progress)throws Exception{
-        checkCurrent();String mime=metadata(i).mime;if(MediaBrowseProtocol.MIME.equals(mime)||StatsExportProtocol.MIME.equals(mime)||AudioJournalProtocol.MIME.equals(mime))throw new SecurityException("Media controls use dedicated inbox");RelaySafDestination dest=approvedTree==null?null:new RelaySafDestination(app,approvedTree);
-        RelayIncoming.receive(i,identity,registry,receipts,dest,(item,index)->{checkCurrent();return http.read(item,index);},http::acknowledge,progress);
+    public String saveFile(RelayIncoming.Item i,RelayFileQueue.Progress progress)throws Exception{
+        checkCurrent();String mime=metadata(i).mime;if(MediaBrowseProtocol.MIME.equals(mime)||StatsExportProtocol.MIME.equals(mime)||AudioJournalProtocol.MIME.equals(mime))throw new SecurityException("Media controls use dedicated inbox");RelayDownloadsDestination dest=new RelayDownloadsDestination(app);
+        try{RelayIncoming.receive(i,identity,registry,receipts,dest,(item,index)->{checkCurrent();return http.read(item,index);},(item,signed)->{checkCurrent();http.acknowledge(item,signed);},progress);return dest.actualName();}catch(Exception e){if(dest.committed())throw new RelayDownloadsDestination.ReceiptPending(e);throw e;}
     }
     /** Explicit user-selected desktop and calendar day only, bounded per action. */
     int receiveStatsDay(String desktop,String day)throws Exception{

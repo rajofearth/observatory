@@ -1,7 +1,7 @@
 name: Observatory unified source QA
 on:
   push:
-    branches: ['integration/production-candidate-20261231']
+    branches: ['integration/production-candidate-20261231', 'integration/downloads-autosave-20261231']
   workflow_dispatch:
 permissions:
   contents: read
