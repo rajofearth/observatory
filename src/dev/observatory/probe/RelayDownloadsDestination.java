@@ -24,9 +24,11 @@ final class RelayDownloadsDestination implements RelayIncoming.Destination {
         Context app=c.getApplicationContext();resolver=app.getContentResolver();owner=app.getPackageName();
         state=new File(app.getFilesDir(),"device-incoming-downloads");
     }
-    static final class ReceiptPending extends IOException { ReceiptPending(Throwable cause){super("Saved; receipt pending",cause);} }
+    static final class SavedFile { final String name,mime;final Uri uri;SavedFile(String n,String m,Uri u){name=n;mime=m;uri=u;} }
+    static final class ReceiptPending extends IOException { final SavedFile file;ReceiptPending(SavedFile f,Throwable cause){super("Saved; receipt pending",cause);file=f;} }
     boolean committed(){return verified;}
     String actualName(){return actualName;}
+    SavedFile savedFile(RelayIncoming.Meta m){return verified?new SavedFile(actualName,m.mime,row):null;}
     private static Uri checkedUri(String value)throws IOException{
         Uri uri=Uri.parse(value);
         if(!uri.toString().matches(java.util.regex.Pattern.quote(COLLECTION.toString())+"/[0-9]+"))throw new IOException("Unexpected Downloads row");
