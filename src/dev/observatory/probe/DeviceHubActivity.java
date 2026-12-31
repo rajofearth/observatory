@@ -22,7 +22,7 @@ public final class DeviceHubActivity extends Activity {
     private RelayCrypto.Identity self;private RelayRegistry registry;
     @Override public void onCreate(Bundle b){super.onCreate(b);ui=new DeviceUi(this);ui.bars();if(b!=null){tab=b.getInt("tab");selectedDevice=b.getString("selected","");pendingTrash=b.getParcelable("trash");statsDay=LocalDate.parse(b.getString("stats_day",LocalDate.now().toString()));}else tab=Math.max(0,Math.min(2,getIntent().getIntExtra("tab",0)));if(tab==2){startActivity(new Intent(this,RelayTransferActivity.class));finish();return;}
         root=ui.col();root.setPadding(ui.dp(18),ui.dp(8),ui.dp(18),ui.dp(12));root.setBackgroundColor(ui.bg);
-        TextView back=ui.text("‹  Observatory",14,ui.green,true);back.setMinHeight(ui.dp(48));back.setGravity(Gravity.CENTER_VERTICAL);back.setOnClickListener(v->finish());back.setFocusable(true);ui.add(root,back,0);
+        ui.add(root,ui.back("Observatory",this::finish),0);
         ui.add(root,ui.text("Devices",28,ui.ink,true),3);nav=new LinearLayout(this);String[] labels={"Devices","Media","Transfers"};for(int i=0;i<3;i++){final int k=i;Button btn=ui.button(labels[i],tab==i,()->{if(k==2){startActivity(new Intent(this,RelayTransferActivity.class));return;}if(tab==k)return;tab=k;render();});LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);if(i>0)p.leftMargin=-ui.dp(1);nav.addView(btn,p);}ui.add(root,nav,12);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);content=ui.col();content.setPadding(0,ui.dp(8),0,ui.dp(20));scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);render();
     }
@@ -45,7 +45,7 @@ public final class DeviceHubActivity extends Activity {
         LinearLayout summary=ui.card(content,6);ui.add(summary,ui.text("Your devices",20,ui.ink,true),0);
         boolean paired=approved(registry,self);ui.add(summary,ui.badge(paired?"Trusted owner verified":"Not paired",paired),8);
         ui.add(summary,ui.text("This phone",16,ui.ink,true),12);
-        ui.add(summary,ui.text(paired?"Android · local data available":"Android · connect to share files and summaries",13,ui.muted,false),4);
+        ui.add(summary,ui.text(paired?"Android · this device":"Android · connect to share files and summaries",13,ui.muted,false),4);
         if(paired)for(RelayRegistry.Device d:registry.devices.values())if(!d.revoked&&!d.peer.id.equals(self.peer.id)){ui.divider(summary);ui.add(summary,ui.text(d.peer.name,16,ui.ink,true),0);ui.add(summary,ui.text(d.kind.equals("desktop")?"Computer · approved":"Approved device",13,ui.muted,false),5);}
         ui.add(summary,ui.button(paired?"Manage connection":"Connect device",true,()->startActivity(new Intent(this,RelayPairActivity.class))),12);
         ui.add(summary,ui.button("Audio journal",false,()->startActivity(new Intent(this,AudioJournalActivity.class))),7);

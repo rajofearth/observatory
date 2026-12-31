@@ -16,7 +16,7 @@ public final class RelayPairActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();private DeviceUi ui;private LinearLayout body;private TextView message;private boolean alive=true,busy=false;private String notice="";
     private RelayPairing.Candidate pending;private RelayRegistry registry;private RelayEndpoint endpoint;
     @Override public void onCreate(Bundle b){super.onCreate(b);ui=new DeviceUi(this);ui.bars();
-        ScrollView scroll=new ScrollView(this);LinearLayout all=ui.col();all.setPadding(ui.dp(18),ui.dp(10),ui.dp(18),ui.dp(20));all.setBackgroundColor(ui.bg);
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(ui.bg);LinearLayout all=ui.col();all.setPadding(ui.dp(18),ui.dp(10),ui.dp(18),ui.dp(20));all.setBackgroundColor(ui.bg);
         ui.add(all,ui.back("‹  Devices",this::finish),0);ui.add(all,ui.text("Connect devices",28,ui.ink,true),8);message=ui.text("Opening pairing…",13,ui.muted,false);ui.add(all,message,8);body=ui.col();ui.add(all,body,10);scroll.addView(all);setContentView(scroll);reload();
     }
     @Override protected void onDestroy(){alive=false;worker.shutdown();super.onDestroy();}
