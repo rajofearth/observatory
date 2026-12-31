@@ -16,7 +16,7 @@ public:
  ~WindowsNearbyStorage();
  WindowsNearbyStorage(const WindowsNearbyStorage&)=delete;WindowsNearbyStorage& operator=(const WindowsNearbyStorage&)=delete;
  Device identity()const;string label()const;std::filesystem::path saveFolder()const;
- std::optional<Peer> known(const string&)override;void remember(const Pair&)override;void forget(const string&);
+ std::optional<Peer> known(const string&)override;void remember(const Pair&)override;void forget(const string&)override;
  std::vector<Peer> trusted();
  Manifest stage(const Pair&,const std::filesystem::path& chosen,const std::function<void(uint64_t,uint64_t)>& progress={});
  std::vector<OutgoingFile> outgoing();

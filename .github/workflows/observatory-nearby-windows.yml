@@ -13,44 +13,45 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Get checksum-pinned Windows compiler
+      - name: Compile actual Windows product and isolated QA with hosted MSVC
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $zip=Join-Path $env:RUNNER_TEMP 'zig-0.14.1.zip'
-          Invoke-WebRequest 'https://ziglang.org/download/0.14.1/zig-x86_64-windows-0.14.1.zip' -OutFile $zip
-          if((Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower() -ne '554f5378228923ffd558eac35e21af020c73789d87afeabf4bfd16f2e6feed2c'){throw 'Compiler hash mismatch'}
-          Expand-Archive $zip (Join-Path $env:RUNNER_TEMP 'zig')
-          "ZIG=$env:RUNNER_TEMP\zig\zig-x86_64-windows-0.14.1\zig.exe" >> $env:GITHUB_ENV
-      - name: Compile product and isolated Windows QA executable
-        shell: bash
-        run: |
-          set -euo pipefail
-          export ZIG="$(cygpath -u "$ZIG")"
-          output="$(cygpath -u "$RUNNER_TEMP")/observatory-nearby-qa"
-          bash windows/native-worker/build-nearby-win.sh x86_64 "$output"
-          bash windows/native-ui/build-nearby-dashboard.sh x86_64 "$output"
-          # No signing credentials, no artifact publishing, no release.
-      - name: Run actual Windows DPAPI/CNG and loopback transport
+          & ./windows/native-worker/build-nearby-msvc.ps1 -Output (Join-Path $env:RUNNER_TEMP 'observatory-nearby-qa')
+      - name: Run actual Windows DPAPI/CNG and local loopback transport
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           & (Join-Path $env:RUNNER_TEMP 'observatory-nearby-qa\Observatory-Nearby-QA.exe')
-          if($LASTEXITCODE -ne 0){throw 'Native runtime test failed'}
-      - name: Actual Windows CNG interoperability with Java Nearby protocol
-        shell: bash
+          if($LASTEXITCODE -ne 0){throw 'Native Windows QA failed'}
+      - name: Actual CNG interoperability with Java signed Nearby vectors
+        shell: pwsh
         run: |
-          set -euo pipefail
-          export ZIG="$(cygpath -u "$ZIG")"
-          temp="$(mktemp -d)"; trap 'rm -rf "$temp"' EXIT
-          curl -fsSL --retry 2 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.38.0/ecj-3.38.0.jar -o "$temp/ecj.jar"
-          curl -fsSL --retry 2 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$temp/json.jar"
-          (cd "$temp"; echo '97c566b120009c203a2fc8b291f4a9adbc171cf1ccb70f06f6b4e1828c00ce8e  ecj.jar' | sha256sum -c -; echo '3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  json.jar' | sha256sum -c -)
-          export ECJ_JAR="$temp/ecj.jar" JSON_JAR="$temp/json.jar"
-          bash tools/verify-nearby-windows-java.sh
-      - name: Remove compile-only output
+          $ErrorActionPreference='Stop'
+          $temp=Join-Path $env:RUNNER_TEMP 'observatory-nearby-java-qa'
+          New-Item -ItemType Directory -Path $temp | Out-Null
+          $ecj=Join-Path $temp 'ecj.jar'; $json=Join-Path $temp 'json.jar'
+          & curl.exe -fsSL --retry 2 --max-time 90 'https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.38.0/ecj-3.38.0.jar' -o $ecj
+          if($LASTEXITCODE){throw 'ECJ download failed'}
+          & curl.exe -fsSL --retry 2 --max-time 90 'https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar' -o $json
+          if($LASTEXITCODE){throw 'JSON download failed'}
+          if((Get-FileHash $ecj -Algorithm SHA256).Hash.ToLower() -ne '97c566b120009c203a2fc8b291f4a9adbc171cf1ccb70f06f6b4e1828c00ce8e'){throw 'ECJ hash mismatch'}
+          if((Get-FileHash $json -Algorithm SHA256).Hash.ToLower() -ne '3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed'){throw 'JSON hash mismatch'}
+          $names=@('RelayCrypto','NearbyTrust','NearbyPairBroker','NearbyFileExchange','NearbyChunkCache','NearbySocket','NearbyProgress','NearbyOutboundMeter','RelayRegistry','RelayPairing','RelayEndpoint','RelayFileQueue','RelayHttp','RelayIncoming','MediaBrowseProtocol','UnifiedStats','StatsExportProtocol','SignedStats','AudioJournalProtocol')
+          $sources=$names | ForEach-Object {"src/dev/observatory/probe/$_.java"}
+          $classes=Join-Path $temp 'classes'; New-Item -ItemType Directory -Path $classes | Out-Null
+          & java -jar $ecj -warn:none -source 8 -target 8 -cp $json -d $classes @sources tests/dev/observatory/probe/NearbyInteropVector.java
+          if($LASTEXITCODE){throw 'Java fixture compilation failed'}
+          $vector=Join-Path $temp 'vector.json'
+          & java -cp "$classes;$json" dev.observatory.probe.NearbyInteropVector | Set-Content -LiteralPath $vector -Encoding utf8NoBOM
+          if($LASTEXITCODE){throw 'Java synthetic vector failed'}
+          & (Join-Path $env:RUNNER_TEMP 'observatory-nearby-qa\Observatory-Nearby-Java-QA.exe') $vector
+          if($LASTEXITCODE){throw 'Windows CNG signed interoperability failed'}
+      - name: Remove compile-only output and synthetic vector
         if: always()
         shell: pwsh
         run: |
-          $p=Join-Path $env:RUNNER_TEMP 'observatory-nearby-qa'
-          if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Recurse -Force}
+          foreach($name in @('observatory-nearby-qa','observatory-nearby-java-qa')){
+            $p=Join-Path $env:RUNNER_TEMP $name
+            if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Recurse -Force}
+          }

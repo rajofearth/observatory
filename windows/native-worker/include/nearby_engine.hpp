@@ -6,7 +6,7 @@
 namespace obsnearby {
 using Call=std::function<J(const J&)>;
 inline bool ordinaryMime(const string& mime){return mime!="application/vnd.observatory.media-v1+json"&&mime!="application/vnd.observatory.stats-v1+json"&&mime!="application/vnd.observatory.journal-v1";}
-struct TrustStore {virtual ~TrustStore()=default;virtual std::optional<Peer> known(const string& id)=0;virtual void remember(const Pair& p)=0;};
+struct TrustStore {virtual ~TrustStore()=default;virtual std::optional<Peer> known(const string& id)=0;virtual void remember(const Pair& p)=0;virtual void forget(const string& id)=0;};
 class PairBroker {
  Crypto& c;Device own;string label;TrustStore& trust;std::mutex lock;
  struct Pending{Pair pair;int64_t expires;bool localConfirmed=false;};std::map<string,Pending> pending;
@@ -17,6 +17,7 @@ public:
  std::vector<Pair> requests(int64_t now){std::lock_guard<std::mutex> g(lock);expire(now);std::vector<Pair> result;for(auto& i:pending)if(!i.second.localConfirmed)result.push_back(i.second.pair);return result;}
  void humanConfirm(const string& transcript,bool accepted,int64_t now){std::lock_guard<std::mutex> g(lock);expire(now);auto i=pending.find(transcript);require(i!=pending.end(),"pair request expired");if(accepted)i->second.localConfirmed=true;else pending.erase(i);}
  J remoteConfirmation(const string& transcript,const J& signedConfirm,int64_t now){std::lock_guard<std::mutex> g(lock);expire(now);auto i=pending.find(transcript);require(i!=pending.end(),"pair request expired");verifyConfirm(c,i->second.pair,signedConfirm);if(!i->second.localConfirmed)return J::obj({{"status",J::st("waiting")}});trust.remember(i->second.pair);return J::obj({{"status",J::st("confirmed")},{"confirmation",confirm(c,i->second.pair,true)}});}
+ void forgetPeer(const string& id){std::lock_guard<std::mutex> g(lock);for(auto i=pending.begin();i!=pending.end();)if(i->second.pair.remote.id==id)i=pending.erase(i);else ++i;trust.forget(id);}
  void clear(){std::lock_guard<std::mutex> g(lock);pending.clear();}
 };
 inline Pair beginPair(Crypto& c,const Device& own,const string& label,const string& discoveredId,const Call& call){auto a=createHello(c,own,label,"",nowMs());auto answer=call(J::obj({{"type",J::st("hello")},{"hello",a}}));require(answer.keys({"hello","transcript"}));auto p=session(c,own,a,answer.at("hello"),nowMs());require(p.remote.id==discoveredId&&answer.at("transcript").str()==p.transcript,"discovered identity changed");return p;}

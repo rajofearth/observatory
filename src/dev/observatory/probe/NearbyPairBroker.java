@@ -5,7 +5,7 @@ import java.util.*;
 /** Foreground pairing state: signed challenges and explicit confirmation on both
  * devices; a pending request alone cannot grant file access. */
 final class NearbyPairBroker {
-    interface Trust {RelayCrypto.Peer known(String id)throws Exception;void remember(NearbyTrust.Pair pair)throws Exception;}
+    interface Trust {RelayCrypto.Peer known(String id)throws Exception;void remember(NearbyTrust.Pair pair)throws Exception;default void forget(String id)throws Exception{throw new SecurityException("Trust revocation unsupported");}}
     static final class Pending {final NearbyTrust.Pair pair;final long expires;boolean localConfirmed;Pending(NearbyTrust.Pair p,long e){pair=p;expires=e;}}
     final RelayCrypto.Identity local;private final Trust trust;private final LinkedHashMap<String,Pending> pending=new LinkedHashMap<>();
     NearbyPairBroker(RelayCrypto.Identity i,Trust t){local=i;trust=t;}
@@ -31,5 +31,6 @@ final class NearbyPairBroker {
         trust.remember(p.pair);return new JSONObject().put("status","confirmed").put("confirmation",NearbyTrust.confirm(p.pair,true));
         // Keep this exact confirmed transcript briefly so a lost response can be retried safely.
     }
+    synchronized void forgetPeer(String id)throws Exception{pending.values().removeIf(p->p.pair.remote.id.equals(id));trust.forget(id);}
     synchronized void clear(){pending.clear();}
 }
