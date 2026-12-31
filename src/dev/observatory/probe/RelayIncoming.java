@@ -9,32 +9,42 @@ import java.util.*;
 final class RelayIncoming {
     static final int MAX_CHUNK=3*1024*1024;
     static final class Item {
-        final JSONObject manifest;final String signature,hash;final RelayRegistry.Device sender;
-        Item(JSONObject m,String s,String h,RelayRegistry.Device p){manifest=m;signature=s;hash=h;sender=p;}
+        final JSONObject manifest;final String signature,hash;final RelayRegistry.Device sender;final long fileLimit;
+        Item(JSONObject m,String s,String h,RelayRegistry.Device p){this(m,s,h,p,RelayCrypto.MAX_FILE);}
+        Item(JSONObject m,String s,String h,RelayRegistry.Device p,long limit){manifest=m;signature=s;hash=h;sender=p;fileLimit=limit;}
         String id(){return manifest.optString("id");}
     }
     static final class Meta {
         final String name,mime,hash;final long length;
-        Meta(JSONObject m)throws Exception{
+        Meta(JSONObject m)throws Exception{this(m,RelayCrypto.MAX_FILE);}
+        Meta(JSONObject m,long limit)throws Exception{
             name=m.getString("name");mime=m.getString("mime");hash=m.getString("plaintext_sha256");length=m.getLong("plaintext_bytes");
-            if(name.isEmpty()||!name.equals(RelayFileQueue.name(name))||name.equals(".")||name.equals("..")||!mime.equals(RelayFileQueue.mime(mime))||!hash.matches("[0-9a-f]{64}")||length<0||length>RelayCrypto.MAX_FILE)throw new SecurityException("Unsafe metadata");
+            if(name.isEmpty()||!name.equals(RelayFileQueue.name(name))||name.equals(".")||name.equals("..")||!mime.equals(RelayFileQueue.mime(mime))||!hash.matches("[0-9a-f]{64}")||length<0||length>limit)throw new SecurityException("Unsafe metadata");
         }
         String uniqueName(String id){String suffix="-"+id.substring(0,12);int dot=name.lastIndexOf('.');return dot>0?name.substring(0,dot)+suffix+name.substring(dot):name+suffix;}
     }
     static Item verify(JSONObject m,String sig,String hash,RelayCrypto.Identity local,RelayRegistry reg)throws Exception{
-        RelayRegistry.Device self=reg.own(local),sender=reg.devices.get(m.getString("from"));String id=m.getString("id"),kind=m.getString("kind");
+        RelayRegistry.Device self=reg.own(local),sender=reg.devices.get(m.getString("from"));return verifyForPeer(m,sig,hash,local,self,sender,RelayCrypto.MAX_FILE);
+    }
+    static Item verifyNearby(JSONObject m,String sig,String hash,NearbyTrust.Pair pair)throws Exception{
+        if(!"file".equals(m.optString("kind")))throw new SecurityException("Nearby file only");
+        Item item=verifyForPeer(m,sig,hash,pair.local,new RelayRegistry.Device(pair.local.peer,"phone",true,true,false,false),new RelayRegistry.Device(pair.remote,"desktop",true,true,false,false),RelayFileQueue.NEARBY_MAX_FILE);
+        if(!pair.remote.id.equals(m.getString("from")))throw new SecurityException("Wrong nearby sender");
+        Meta meta=metadata(item,pair.local);if(MediaBrowseProtocol.MIME.equals(meta.mime)||StatsExportProtocol.MIME.equals(meta.mime)||AudioJournalProtocol.MIME.equals(meta.mime))throw new SecurityException("Reserved payload");return item;
+    }
+    private static Item verifyForPeer(JSONObject m,String sig,String hash,RelayCrypto.Identity local,RelayRegistry.Device self,RelayRegistry.Device sender,long maxFile)throws Exception{String id=m.getString("id"),kind=m.getString("kind");
         if(m.getInt("v")!=1||m.getLong("expires_ms")!=0||m.getLong("created_ms")<=0||!RelayCrypto.uuid(id)||!self.receive||!self.peer.id.equals(m.getString("to"))||sender==null||sender.revoked||!sender.send||sender.peer.id.equals(self.peer.id)||!Arrays.asList("file","stats","audio").contains(kind)||("stats".equals(kind)&&(!self.stats||!sender.stats))||!RelayHttp.hash(m).equals(hash)||!RelayCrypto.verify(sender.peer.signing,"OBS1-MANIFEST",m,sig))throw new SecurityException("Untrusted transfer");
         RelayCrypto.publicKey(m.getString("ephemeral_spki"));if(RelayCrypto.unb64(m.getString("nonce_prefix")).length!=8||m.getString("meta").length()>21848)throw new SecurityException("Metadata bounds");
         JSONArray a=m.getJSONArray("chunks");long bytes=0;if(a.length()<1||a.length()>1024)throw new SecurityException("Chunk count");
         for(int i=0;i<a.length();i++){JSONObject c=a.getJSONObject(i);int size=c.getInt("size");if(c.getInt("index")!=i||size<16||size>MAX_CHUNK||!c.getString("sha256").matches("[0-9a-f]{64}"))throw new SecurityException("Chunk descriptor");bytes+=size-16;}
-        if(bytes>RelayCrypto.MAX_FILE)throw new IOException("Mobile file limit");return new Item(m,sig,hash,sender);
+        if(bytes>maxFile)throw new IOException("Mobile file limit");return new Item(m,sig,hash,sender,maxFile);
     }
     interface Destination extends AutoCloseable{
         OutputStream openNew(Meta m,String id)throws Exception;void finish(Meta m)throws Exception;void abort();default void close(){}
     }
     interface Source {byte[] read(Item item,int i)throws Exception;}
     interface Ack {void send(Item item,JSONObject signed)throws Exception;}
-    private static Meta metadata(Item item,byte[] key,byte[] prefix)throws Exception{return new Meta(new JSONObject(new String(RelayCrypto.decrypt(key,prefix,item.id(),RelayCrypto.META_INDEX,RelayCrypto.unb64(item.manifest.getString("meta"))),java.nio.charset.StandardCharsets.UTF_8)));}
+    private static Meta metadata(Item item,byte[] key,byte[] prefix)throws Exception{return new Meta(new JSONObject(new String(RelayCrypto.decrypt(key,prefix,item.id(),RelayCrypto.META_INDEX,RelayCrypto.unb64(item.manifest.getString("meta"))),java.nio.charset.StandardCharsets.UTF_8)),item.fileLimit);}
     static Meta metadata(Item item,RelayCrypto.Identity i)throws Exception{
         byte[] k=RelayCrypto.key(i.exchange.getPrivate(),RelayCrypto.publicKey(item.manifest.getString("ephemeral_spki")),item.id());
         try{return metadata(item,k,RelayCrypto.unb64(item.manifest.getString("nonce_prefix")));}finally{Arrays.fill(k,(byte)0);}
@@ -51,7 +61,13 @@ final class RelayIncoming {
         File tmp=File.createTempFile("receipt-",".partial",dir);try{try(FileOutputStream out=new FileOutputStream(tmp)){out.write(RelayCrypto.bytes(RelayCrypto.canonical(signed)));out.getFD().sync();}Files.move(tmp.toPath(),path.toPath(),StandardCopyOption.ATOMIC_MOVE);}finally{tmp.delete();}
     }
     static synchronized void receive(Item i,RelayCrypto.Identity local,RelayRegistry reg,File receipts,Destination dest,Source source,Ack ack,RelayFileQueue.Progress progress)throws Exception{
-        Item item=verify(i.manifest,i.signature,i.hash,local,reg);if(!"file".equals(item.manifest.getString("kind")))throw new SecurityException("Use dedicated stats or audio destination");String reserved=metadata(item,local).mime;if(StatsExportProtocol.MIME.equals(reserved)||AudioJournalProtocol.MIME.equals(reserved))throw new SecurityException("Use dedicated stats or audio destination");
+        Item item=verify(i.manifest,i.signature,i.hash,local,reg);receiveVerified(item,local,receipts,dest,source,ack,progress);
+    }
+    static synchronized void receiveNearby(Item i,NearbyTrust.Pair pair,File receipts,Destination dest,Source source,Ack ack,RelayFileQueue.Progress progress)throws Exception{
+        Item item=verifyNearby(i.manifest,i.signature,i.hash,pair);receiveVerified(item,pair.local,receipts,dest,source,ack,progress);
+    }
+    private static void receiveVerified(Item item,RelayCrypto.Identity local,File receipts,Destination dest,Source source,Ack ack,RelayFileQueue.Progress progress)throws Exception{
+        if(!"file".equals(item.manifest.getString("kind")))throw new SecurityException("Use dedicated stats or audio destination");String reserved=metadata(item,local).mime;if(StatsExportProtocol.MIME.equals(reserved)||AudioJournalProtocol.MIME.equals(reserved))throw new SecurityException("Use dedicated stats or audio destination");
         if(!receipts.isDirectory()&&!receipts.mkdirs())throw new IOException("Receipt storage unavailable");File saved=new File(receipts,item.id()+".json");
         if(saved.exists()){ack.send(item,readReceipt(saved,item,local));return;}
         if(dest==null)throw new IOException("Select destination first");

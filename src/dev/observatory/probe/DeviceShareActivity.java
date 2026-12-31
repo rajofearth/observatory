@@ -17,7 +17,7 @@ public final class DeviceShareActivity extends Activity {
     private DeviceUi ui;private Dialog sheet;private LinearLayout body;private TextView state;private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final List<Uri> files=new ArrayList<>();private final List<String> selectedNames=new ArrayList<>();private String sharedText;private boolean staging=false,alive=true;
     private RelayCrypto.Identity identity;private RelayRegistry registry;private boolean connected;
-    @Override public void onCreate(Bundle b){super.onCreate(b);ui=new DeviceUi(this);ui.bars();getWindow().setBackgroundDrawable(ui.rounded(ui.bg,0));
+    @Override public void onCreate(Bundle b){super.onCreate(b);String incoming=getIntent().getAction();if(!Intent.ACTION_SEND.equals(incoming)&&!Intent.ACTION_SEND_MULTIPLE.equals(incoming)){finish();return;}if(!getIntent().getBooleanExtra("advanced_relay",false)){Intent nearby=new Intent(getIntent()).setClass(this,NearbyTransferActivity.class);startActivity(nearby);finish();return;}ui=new DeviceUi(this);ui.bars();getWindow().setBackgroundDrawable(ui.rounded(ui.bg,0));
         Intent i=getIntent();String action=i.getAction();if(!Intent.ACTION_SEND.equals(action)&&!Intent.ACTION_SEND_MULTIPLE.equals(action)){finish();return;}
         try{if(Intent.ACTION_SEND.equals(action)){Uri x=i.getParcelableExtra(Intent.EXTRA_STREAM);addUri(x);if(files.isEmpty()){CharSequence text=i.getCharSequenceExtra(Intent.EXTRA_TEXT);if(text!=null&&text.length()<=65536)sharedText=text.toString();}}
         else{ArrayList<Uri> all=i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);if(all!=null&&all.size()<=16)for(Uri u:all)addUri(u);}

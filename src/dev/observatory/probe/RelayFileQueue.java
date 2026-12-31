@@ -10,6 +10,7 @@ import java.util.*;
 final class RelayFileQueue {
     interface Progress {void bytes(long n);}
     static final long MAX_SPOOL=128L*1024*1024;
+    static final long NEARBY_MAX_FILE=256L*1024*1024, NEARBY_MAX_SPOOL=512L*1024*1024;
     static final class Transfer {
         final File dir;final JSONObject manifest;final String signature;
         Transfer(File dir,JSONObject manifest,String signature){this.dir=dir;this.manifest=manifest;this.signature=signature;}
@@ -62,18 +63,23 @@ final class RelayFileQueue {
         return stageWithPurpose(root,new ByteArrayInputStream(frame),name,AudioJournalProtocol.MIME,"audio",from,to,null,new JSONObject().put("clip_id",clip).put("recipient_id",to.id),gate);
     }
     private static Transfer stageWithPurpose(File root,InputStream source,String name,String mime,String kind,RelayCrypto.Identity from,RelayCrypto.Peer to,Progress progress,JSONObject purpose)throws Exception{return stageWithPurpose(root,source,name,mime,kind,from,to,progress,purpose,()->{});}
-    private static Transfer stageWithPurpose(File root,InputStream source,String name,String mime,String kind,RelayCrypto.Identity from,RelayCrypto.Peer to,Progress progress,JSONObject purpose,RelayHttp.Gate gate)throws Exception{
+    static synchronized Transfer stageNearby(File root,InputStream source,String name,String mime,RelayCrypto.Identity from,RelayCrypto.Peer to,Progress progress)throws Exception{
+        if(!NearbyFileExchange.ordinaryMime(mime))throw new SecurityException("Nearby ordinary file only");
+        return stageWithLimit(root,source,name,mime,"file",from,to,progress,null,()->{},NEARBY_MAX_FILE,NEARBY_MAX_SPOOL);
+    }
+    private static Transfer stageWithPurpose(File root,InputStream source,String name,String mime,String kind,RelayCrypto.Identity from,RelayCrypto.Peer to,Progress progress,JSONObject purpose,RelayHttp.Gate gate)throws Exception{return stageWithLimit(root,source,name,mime,kind,from,to,progress,purpose,gate,RelayCrypto.MAX_FILE,MAX_SPOOL);}
+    private static Transfer stageWithLimit(File root,InputStream source,String name,String mime,String kind,RelayCrypto.Identity from,RelayCrypto.Peer to,Progress progress,JSONObject purpose,RelayHttp.Gate gate,long maxFile,long maxSpool)throws Exception{
         gate.verify();
         if("stats".equals(kind)!=StatsExportProtocol.MIME.equals(mime))throw new SecurityException("Reserved summary kind/MIME");
         if(!root.isDirectory()&&!root.mkdirs())throw new IOException("Could not open encrypted queue");
-        if(spool(root)>MAX_SPOOL-RelayCrypto.MAX_FILE-1024*1024)throw new IOException("Local transfer queue is full.");
+        long usedSpool=spool(root);if(maxSpool==MAX_SPOOL&&usedSpool>MAX_SPOOL-RelayCrypto.MAX_FILE-1024*1024)throw new IOException("Local transfer queue is full.");long available=Math.max(0,maxSpool-usedSpool-1024*1024);if(available<=0)throw new IOException("Local transfer queue is full.");
         String id=RelayCrypto.newId();File partial=new File(root,id+".partial"),finalDir=new File(root,id);if(!partial.mkdir())throw new IOException("Could not stage transfer");
         KeyPair ephemeral=RelayCrypto.pair();byte[] key=RelayCrypto.key(ephemeral.getPrivate(),to.exchange,id),prefix=RelayCrypto.random(8);
         boolean done=false;try{
             JSONArray chunks=new JSONArray();MessageDigest digest=MessageDigest.getInstance("SHA-256");long total=0;byte[] buf=new byte[RelayCrypto.CHUNK];int index=0;
             for(;;){int used=0;while(used<buf.length){int n=source.read(buf,used,buf.length-used);if(n<0)break;if(n==0)continue;used+=n;}
                 if(used==0){if(index==0)throw new IOException("Empty files are not supported.");break;}
-                total+=used;if(total>RelayCrypto.MAX_FILE)throw new IOException("File exceeds the 32 MiB lab limit.");
+                total+=used;if(total>maxFile||total>available)throw new IOException("File exceeds the transfer or remaining queue limit.");
                 byte[] plain=Arrays.copyOf(buf,used);digest.update(plain);byte[] cipher=RelayCrypto.encrypt(key,prefix,id,index,plain);Arrays.fill(plain,(byte)0);
                 gate.verify();write(new File(partial,index+".bin"),cipher);chunks.put(new JSONObject().put("index",index).put("size",cipher.length).put("sha256",RelayCrypto.hash(cipher)));index++;
                 if(progress!=null)progress.bytes(total);if(used<buf.length)break;
