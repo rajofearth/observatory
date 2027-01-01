@@ -33,6 +33,10 @@
 #include <algorithm>
 #include "nearby_session.hpp"
 #include "../data-provider/dashboard_windows.hpp"
+#include "../native-ui/core/windows_file_dialog.hpp"
+#include "../native-ui/core/journal_ui_model.hpp"
+#include "../native-ui/core/media_download_ui.hpp"
+#include "../native-ui/core/pc_share_ui.hpp"
 extern "C" {HRESULT __stdcall MddBootstrapInitialize2(UINT32,PCWSTR,PACKAGE_VERSION,UINT32) noexcept;void __stdcall MddBootstrapShutdown() noexcept;}
 using namespace winrt;
 using namespace Microsoft::UI::Xaml;
@@ -99,6 +103,23 @@ struct App : ApplicationT<App,Microsoft::UI::Xaml::Markup::IXamlMetadataProvider
  StableList timeline,apps,appDetails,health,devices,movement,paired,queue;
  ComboBox phonePicker{nullptr};size_t currentRoute=SIZE_MAX;uint64_t generation=0,lastRevision=0;
  std::vector<obsstats::Meta> phoneMeta;bool selectingPhone=false;
+ std::shared_ptr<const obsdash::DashboardSnapshot> latestDashboard;
+ bool actionBusy=false;std::shared_ptr<std::atomic_bool> cancelAction;
+ TextBlock journalActionStatus{nullptr},mediaActionStatus{nullptr},transferActionStatus{nullptr},deviceActionStatus{nullptr},shareActionStatus{nullptr};
+ ComboBox journalPick{nullptr},journalInboxPick{nullptr},mediaPick{nullptr},mediaControlPick{nullptr},relayPeerPick{nullptr},queuePick{nullptr},inboxPick{nullptr},sharePeerPick{nullptr};
+ TextBox ownerFingerprint{nullptr},deviceLabel{nullptr};CheckBox shareApps{nullptr};
+ StableList journalDetails,mediaRows;
+ std::vector<obsjournal::Session> journalSessions;obsui::InboxPage journalInbox,relayInbox,mediaControls;
+ obsmedia::Ui mediaState;std::optional<obsmedia::DownloadDisplay> download;
+ std::vector<obsui::Peer> relayPeers,sharePeers;std::optional<obsui::Candidate> pendingEnrollment;
+ void runAction(obs::J,DWORD,TextBlock,std::function<void(const obs::J&)>);
+ void addCommand(StackPanel const&,hstring,TextBlock,std::function<void()>);
+ void initDeviceActions(StackPanel const&);void initJournalActions(StackPanel const&);void initMediaActions(StackPanel const&);void initTransferActions(StackPanel const&);void initShareActions(StackPanel const&);
+ void loadMedia();void mediaRequest(std::string target,std::string cursor="");void loadDownload();void relayFile(bool send);void syncRelayChoices(const obsdash::DashboardSnapshot&);
+ obsui::Model relayModel()const;
+ void stopWaiting(){if(cancelAction)cancelAction->store(true);}
+ void cancelAndClose(){if(cancelAction)cancelAction->store(true);}
+
  TextBox date{nullptr};TextBlock scopeText{nullptr};Button refreshButton{nullptr};
  std::wstring selectedDate=localDay(),scopeOverride;bool fixture=false,smoke=false,loading=false;
  std::wstring smokePath;
@@ -141,13 +162,13 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
   auto metric=[&](hstring name,TextBlock& value){StackPanel col;col.Spacing(6);col.MinWidth(105);col.Children().Append(label(name,13,false,true));value=label(L"—",26,true);col.Children().Append(value);row.Children().Append(col);};
   metric(L"CPU",cpuText);metric(L"Battery",batteryText);metric(L"Memory",memoryText);p.Children().Append(row);p.Children().Append(health.view);
   p=newPage(4,L"Movement is unavailable until a verified phone report is present.");p.Children().Append(movement.view);
-  p=newPage(5,L"Device enrollment and verified source availability.");p.Children().Append(devices.view);
-  p=newPage(6,L"Audio journal source is unavailable. The existing verified journal reader will be integrated in the next migration slice.");
-  p=newPage(7,L"No verified media scope. Media browsing and download require an explicitly granted device.");
-  p=newPage(8,L"Use Nearby share to transfer individual files. Paired remote transfer queue is not yet migrated.");auto b=action(L"Open Nearby share",true);b.Click([this](auto&&,auto&&){routeTo(12);});p.Children().Append(b);p.Children().Append(queue.view);
+  p=newPage(5,L"Device enrollment and verified source availability.");p.Children().Append(devices.view);initDeviceActions(p);
+  p=newPage(6,L"Choose the date and refresh verified received sessions.");initJournalActions(p);
+  p=newPage(7,L"No verified media scope. Media browsing and download require an explicitly granted device.");initMediaActions(p);
+  p=newPage(8,L"Use Nearby share for direct local files, or an explicitly enrolled relay recipient.");auto b=action(L"Open Nearby share",true);b.Click([this](auto&&,auto&&){routeTo(12);});p.Children().Append(b);p.Children().Append(queue.view);initTransferActions(p);
   p=newPage(9,L"Local history is read-only. Paired reports must be authenticated; unavailable sources never become synthetic data.");auto access=action(L"Choose local journal folder");access.Click([this](auto&&,auto&&){try{auto paths=pickFiles(owner(),true);if(!paths.empty()){scopeOverride=paths[0].wstring();resetProvider();refresh();}}catch(...){text(status[9],L"Could not choose the folder.");}});p.Children().Append(access);
   p=newPage(10,L"No verified paired report.");phonePicker=ComboBox();phonePicker.Header(box_value(L"Phone source"));phonePicker.PlaceholderText(L"Choose a verified phone source");phonePicker.SelectionChanged([this](auto&&,auto&&){if(selectingPhone||!provider)return;int i=phonePicker.SelectedIndex();if(i>=0&&size_t(i)<phoneMeta.size()){auto m=phoneMeta[size_t(i)];provider->selectPhoneSource(m.device,m.source);refresh();}});p.Children().Append(phonePicker);p.Children().Append(paired.view);
-  p=newPage(11,L"Sharing a PC day requires verified enrollment and explicit approval. Not migrated in this review build.");
+  p=newPage(11,L"Sharing a PC day requires a fresh local source, verified enrollment and an explicit recipient.");initShareActions(p);
   buildNearby();
  }
  void buildNearby(){
@@ -225,7 +246,7 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
  }
  void OnLaunched(LaunchActivatedEventArgs const&){
   parseArgs();ResourceDictionary resources;resources.MergedDictionaries().Append(XamlControlsResources());Resources(resources);
-  timeline.init();apps.init();appDetails.init();health.init();devices.init();movement.init();paired.init();queue.init();files.init();window=Window();window.Title(L"Observatory");if(!fixture)nearby=std::make_shared<obswinui::NearbySession>();build();window.Activate();
+  timeline.init();apps.init();appDetails.init();health.init();devices.init();movement.init();paired.init();queue.init();files.init();journalDetails.init();mediaRows.init();window=Window();window.Title(L"Observatory");if(!fixture)nearby=std::make_shared<obswinui::NearbySession>();build();window.Activate();
   resetProvider();refresh();
   timer=window.DispatcherQueue().CreateTimer();timer.Interval(std::chrono::milliseconds(400));timer.Tick([this](auto&&,auto&&){nearbyTick();});timer.Start();
   if(!fixture){dashboardTimer=window.DispatcherQueue().CreateTimer();dashboardTimer.Interval(std::chrono::seconds(15));dashboardTimer.Tick([this](auto&&,auto&&){refresh();});dashboardTimer.Start();}
@@ -236,7 +257,7 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
    x.phase=obswinui::NearbyPhase::Receipt;x.busy=false;x.receiptId=1;x.title=L"File delivered";x.detail=L"Signed receipt confirmed";applyNearby(x);stable=stable&&receipt.IsOpen()&&fileBar.Visibility()==Visibility::Collapsed;
    std::ofstream out{std::filesystem::path(smokePath)};out<<(stable?"PASS WinUI shell and native Nearby state controls":"FAIL WinUI states")<<"\n";out.close();window.Close();
   });tick.Start();}
-  window.Closed([this](auto&&,auto&&){if(timer)timer.Stop();if(dashboardTimer)dashboardTimer.Stop();++generation;nearby.reset();if(notificationsRegistered)try{Microsoft::Windows::AppNotifications::AppNotificationManager::Default().Unregister();}catch(...){}});
+  window.Closed([this](auto&&,auto&&){if(timer)timer.Stop();if(dashboardTimer)dashboardTimer.Stop();cancelAndClose();++generation;nearby.reset();if(notificationsRegistered)try{Microsoft::Windows::AppNotifications::AppNotificationManager::Default().Unregister();}catch(...){}});
  }
 };
 void App::resetProvider(){
@@ -258,7 +279,7 @@ void App::resetProvider(){
  if(scopeText)text(scopeText,fixture?L"Explicit synthetic fixture · not live data":scopeOverride.empty()?L"Local Windows collector · paired reports verified separately":L"Selected local journal · read-only");
 }
 void App::refresh(){
- if(loading||!provider)return;
+ if(loading||actionBusy||!provider)return;
  std::string day;try{day=to_string(hs(selectedDate));obs::indiaDay(day);}catch(...){text(status[0],L"Enter a date in YYYY-MM-DD format.");return;}
  loading=true;enable(refreshButton,false);enable(phonePicker,false);
  auto source=provider;auto token=generation;auto dispatcher=window.DispatcherQueue();auto weak=get_weak();
@@ -273,7 +294,7 @@ void App::refresh(){
  }).detach();
 }
 void App::applySnapshot(const obsdash::DashboardSnapshot& x){
- if(lastRevision==x.revision)return;lastRevision=x.revision;
+ if(lastRevision==x.revision)return;lastRevision=x.revision;latestDashboard=std::make_shared<obsdash::DashboardSnapshot>(x);
  auto detail=[&](TextBlock const& t,const obsdash::SourceAvailability& a){text(t,hs(a.detail));};
  detail(status[0],x.windowsTimeline);detail(status[1],x.windowsTimeline);detail(status[2],x.windowsTimeline);detail(status[3],x.windowsHealth);detail(status[4],x.phoneMovement);
  detail(status[5],x.phoneSummary);detail(status[6],x.journal);detail(status[7],x.media);detail(status[8],x.transfer);detail(status[10],x.phoneSummary);
@@ -301,8 +322,9 @@ void App::applySnapshot(const obsdash::DashboardSnapshot& x){
  health.apply(healthRows);devices.apply(deviceRows);movement.apply(movementRows);paired.apply(reportRows);queue.apply(queueRows);
  bool same=phoneMeta.size()==x.phoneSources.size();if(same)for(size_t i=0;i<phoneMeta.size();i++)same=same&&obsdash::same(phoneMeta[i],x.phoneSources[i]);
  if(!same){selectingPhone=true;phoneMeta=x.phoneSources;phonePicker.Items().Clear();int32_t selected=-1;for(size_t i=0;i<phoneMeta.size();i++){auto&m=phoneMeta[i];phonePicker.Items().Append(box_value(hs(m.label+" · "+m.day)));if(x.remote&&x.remote->base.device==m.device&&x.remote->base.source==m.source)selected=int32_t(i);}phonePicker.SelectedIndex(selected);selectingPhone=false;}
- visible(phonePicker,!phoneMeta.empty());
+ visible(phonePicker,!phoneMeta.empty());syncRelayChoices(x);
 }
+#include "native_actions.inc"
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
  try{
   init_apartment(apartment_type::single_threaded);

@@ -28,11 +28,17 @@ ARM64 worker/reader can be staged for the user's ARM64 Windows machine.
   is one in-app notification and best-effort Windows app notification;
   no notifications from fixture mode. The UI checks immutable snapshots and
   changes only differing rows/properties, not rebuilding or painting pages.
-- Existing Journal, media browsing, remote transfer queue actions, and Share
-  PC day require additional native page migration; route entries truthfully
-  identify unavailable/partial functionality, and old source remains in Git
-  for rollback. This is a real first vertical slice, not a full feature-parity
-  replacement. No public release.
+- Native journal listing and verified metadata, encrypted inbox receive,
+  scoped media catalog/folder navigation and verified range-based downloads,
+  enrolled relay file queue/send/resume/receive, and PC-day sharing use explicit
+  user actions and existing typed worker request gates. Enrollment start, save
+  candidate, import signed approvals, registry/endpoint updates and cancel use
+  the native file picker. Worker calls are bounded off the UI thread and receipts
+  are shown only when validated. These action surfaces are source-complete for
+  the listed flows but not yet compiled or physically verified; thumbnail
+  previews, advanced pagination and the persistent Nearby IPC host remain
+  subsequent migration work. The previous UI remains available in Git for
+  rollback. No public release.
 
 ## Build
 Run winapp restore from this directory then
