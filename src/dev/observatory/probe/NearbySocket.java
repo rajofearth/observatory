@@ -33,6 +33,8 @@ final class NearbySocket {
         @Override public synchronized JSONObject call(JSONObject request)throws Exception{try{connect();write(out,request);return read(socket,in);}catch(Exception e){close();throw e;}}
         @Override public void close(){closed=true;Socket s=socket;if(s!=null)try{s.close();}catch(IOException ignored){}}
     }
+    // Pairing waits for humans, not a TCP connection. Each signed request owns its socket.
+    static JSONObject pairCall(Client client,JSONObject request)throws Exception{try(Client c=client){return c.call(request);}}
     static final class Server implements AutoCloseable {
         private final ServerSocket server;private final Thread accept;private final Set<Socket> active=Collections.synchronizedSet(new HashSet<>());private final ThreadPoolExecutor workers;private final boolean loopback;private final Handler handler;private volatile boolean open=true;
         Server(InetAddress bind,boolean test,Handler h)throws Exception{
