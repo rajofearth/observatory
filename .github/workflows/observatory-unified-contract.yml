@@ -1,7 +1,7 @@
 name: Observatory unified source QA
 on:
   push:
-    branches: ['integration/production-candidate-20261231', 'integration/downloads-autosave-20261231', 'integration/material3-mobile-20261231', 'integration/nearby-file-share-20261231']
+    branches: ['integration/production-candidate-20261231', 'integration/downloads-autosave-20261231', 'integration/material3-mobile-20261231', 'integration/nearby-file-share-20261231', 'review/nearby-057']
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,6 +41,9 @@ jobs:
           bash tools/verify-relay-pair.sh
           bash tools/verify-relay-http.sh
           bash tools/verify-nearby-native.sh
+          bash tools/verify-nearby-discovery.sh
+          bash tools/verify-nearby-pair-socket.sh
+          bash tools/verify-nearby-auto-receive.sh
       - name: Unsigned package gate (not installable)
         shell: bash
         run: |
