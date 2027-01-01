@@ -5,6 +5,8 @@
 #include <shobjidl.h>
 #include <objidl.h>
 #include <filesystem>
+#include <iostream>
+#include <string>
 #include <memory>
 #include <vector>
 #include "../native-ui/core/windows_worker_ipc.hpp"
@@ -54,7 +56,7 @@ std::vector<unsigned char> encodeLink(const fs::path& target,const std::wstring&
  STATSTG st{};hr(stream->Stat(&st,STATFLAG_NONAME),"Link stream length");need(st.cbSize.QuadPart>0&&st.cbSize.QuadPart<=LinkCap,"Link size");seekStart(stream.ptr);
  std::vector<unsigned char> b(size_t(st.cbSize.QuadPart));ULONG got=0;hr(stream->Read(b.data(),ULONG(b.size()),&got),"Link stream read");need(got==b.size(),"Link stream incomplete");return b;
 }
-bool exactLink(HANDLE file,const fs::path& host){
+bool exactLink(HANDLE file,const fs::path& host,std::string* reason=nullptr){
  try{
   BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER sz{};need(GetFileInformationByHandle(file,&info)&&!(info.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY))&&GetFileSizeEx(file,&sz)&&sz.QuadPart>0&&sz.QuadPart<=LinkCap,"Link file type");
   std::vector<unsigned char> b(size_t(sz.QuadPart));DWORD got=0;need(ReadFile(file,b.data(),DWORD(b.size()),&got,nullptr)&&got==b.size(),"Link read");
@@ -67,8 +69,8 @@ bool exactLink(HANDLE file,const fs::path& host){
   Com<IShellLinkDataList> flags;hr(link->QueryInterface(IID_PPV_ARGS(flags.out())),"Link flags");DWORD v=0;hr(flags->GetFlags(&v),"Link flags");
   constexpr DWORD unsafe=SLDF_HAS_EXP_SZ|SLDF_RUN_IN_SEPARATE|SLDF_HAS_DARWINID|SLDF_RUNAS_USER|SLDF_FORCE_UNCNAME|SLDF_RUN_WITH_SHIMLAYER;
   int show=0;hr(link->GetShowCmd(&show),"Show mode");
-  return !(v&unsafe)&&(v&SLDF_FORCE_NO_LINKTRACK)&&arguments.empty()&&description==Marker&&show==SW_SHOWNORMAL&&same(fs::path(target),host)&&same(fs::path(working),host.parent_path());
- }catch(...){return false;}
+  need(!(v&unsafe),"Link has unsafe flags");need((v&SLDF_FORCE_NO_LINKTRACK)!=0,"Link tracking flag lost");need(arguments.empty(),"Link arguments differ");need(description==Marker,"Link description differs");need(show==SW_SHOWNORMAL,"Link show mode differs");need(same(fs::path(target),host),"Link target differs");need(same(fs::path(working),host.parent_path()),"Link working directory differs");return true;
+ }catch(const std::exception& e){if(reason)*reason=e.what();return false;}catch(...){if(reason)*reason="Unknown link validation failure";return false;}
 }
 fs::path randomChild(const fs::path& parent,const wchar_t* prefix){
  GUID id{};hr(CoCreateGuid(&id),"Temporary identity");wchar_t text[40]{};need(StringFromGUID2(id,text,40)>0,"Temporary identity string");return parent/(std::wstring(prefix)+text+L".tmp");
@@ -81,7 +83,7 @@ void createLink(const fs::path& folder,const fs::path& dest,const fs::path& targ
  try{
   DWORD written=0;need(WriteFile(h,b.data(),DWORD(b.size()),&written,nullptr)&&written==b.size()&&FlushFileBuffers(h),"Shortcut write");
   LARGE_INTEGER beginning{};need(SetFilePointerEx(h,beginning,nullptr,FILE_BEGIN),"Shortcut seek");
-  if(requireExact)need(exactLink(h,target),"Generated shortcut did not preserve the exact target and attributes");
+  if(requireExact){std::string reason;const bool exact=exactLink(h,target,&reason);need(exact,reason.c_str());}
   auto path=dest.native();size_t bytes=path.size()*sizeof(wchar_t);std::vector<unsigned char> rename(sizeof(FILE_RENAME_INFO)+bytes+sizeof(wchar_t));
   auto* ri=reinterpret_cast<FILE_RENAME_INFO*>(rename.data());ri->ReplaceIfExists=FALSE;ri->RootDirectory=nullptr;ri->FileNameLength=DWORD(bytes);memcpy(ri->FileName,path.data(),bytes);
   need(SetFileInformationByHandle(h,FileRenameInfo,ri,DWORD(rename.size())),"Shortcut exists or cannot be atomically installed");
@@ -138,6 +140,6 @@ bool startupRegistrationSelfTest()noexcept{
   need(!change(folder,host,false).registered&&!fs::exists(dest),"Stale exact entry removed");
   rejected=false;try{change(folder,host,true);}catch(...){rejected=true;}need(rejected&&!fs::exists(dest)&&fs::exists(sentinel),"Hash mismatch blocks registration");
   fs::remove_all(test);return true;
- }catch(...){if(ownFixture)try{fs::remove_all(test);}catch(...){}return false;}
+ }catch(const std::exception& e){std::cerr<<"Startup synthetic fixture: "<<e.what()<<"\n";if(ownFixture)try{fs::remove_all(test);}catch(...){}return false;}catch(...){std::cerr<<"Startup synthetic fixture: unknown failure\n";if(ownFixture)try{fs::remove_all(test);}catch(...){}return false;}
 }
 }
