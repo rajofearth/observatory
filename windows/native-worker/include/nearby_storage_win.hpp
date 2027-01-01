@@ -5,7 +5,7 @@
 #include "nearby_engine.hpp"
 #include <filesystem>
 namespace obsnearby {
-struct OutgoingFile {string id,name,recipient;uint64_t size=0;bool delivered=false;};
+struct OutgoingFile {string id,name,recipient;uint64_t size=0;bool delivered=false;uint64_t sent=0,rate=0;bool paused=false;std::optional<uint64_t> eta;};
 class WindowsNearbyStorage final:public TrustStore,public FileQueue,public FileChunkCache {
  struct Impl;std::unique_ptr<Impl> p;
 public:
@@ -15,6 +15,7 @@ public:
 #endif
  ~WindowsNearbyStorage();
  WindowsNearbyStorage(const WindowsNearbyStorage&)=delete;WindowsNearbyStorage& operator=(const WindowsNearbyStorage&)=delete;
+ std::set<string> pausedOutgoing();void pausedOutgoing(const std::set<string>&);
  bool tailnetEnabled();void tailnetEnabled(bool);
  J route(const Peer&,int64_t now);void rememberRoute(const Peer&,const J&,int64_t now);
  std::pair<bool,bool> backgroundSettings();void backgroundSettings(bool enabled,bool paused);
