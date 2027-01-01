@@ -4,7 +4,7 @@ New Windows UI using Microsoft's supported Windows App SDK 2.7.2 and native
 C++/WinRT. The product uses a native NavigationView, standard XamlControlsResources,
 lists, buttons, toggles, flyouts, ContentDialog, InfoBar and ProgressBar.
 It does not force light/dark, use hand-drawn Win32 controls, a WebView or Node.
-Windows theme/accent resources are inherited by default.
+Windows theme/accent resources are inherited by default. Main window uses the official MicaBackdrop; the transient More flyout uses DesktopAcrylicBackdrop. WinUI controls fallback on unsupported hardware, high contrast or disabled transparency. No manual blur or hard-coded color.
 
 The app is framework-dependent. Install the matching official Windows App
 Runtime 2.7.2 or later compatible 2.x (Microsoft-authenticated runtime).
@@ -32,7 +32,7 @@ ARM64 worker/reader can be staged for the user's ARM64 Windows machine.
   observed rate and ETA are shown only when measured. Outbound pause/resume
   targets the exact queued file; stop preparing preserves already queued files.
   Pairing is limited to an attached UI client PID and a 30-second renewable lease. The exact independent host/IPC disposable
-  fixture is mandatory alongside the full WinUI fixture.
+  fixture is mandatory alongside the full WinUI fixture; it also observes the actual disabled host through the production view adapter and checks immutable quiet-state identity.
 - Native journal listing and verified metadata, encrypted inbox receive,
   scoped media catalog/folder navigation and verified range-based downloads,
   enrolled relay file queue/send/resume/receive, and PC-day sharing use explicit

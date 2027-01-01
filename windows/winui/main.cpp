@@ -224,7 +224,10 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
   auto p=newPage(12,L"Nearby is off.");nearbyStatus=status[12];
   nearbySwitch=ToggleSwitch();nearbySwitch.Header(box_value(L"Nearby share"));nearbySwitch.OnContent(box_value(L"On"));nearbySwitch.OffContent(box_value(L"Off"));nearbySwitch.Toggled([this](auto&&,auto&&){if(updatingNearby||fixture)return;try{nearby->setEnabled(nearbySwitch.IsOn());}catch(...){text(nearbyStatus,L"Nearby could not be enabled.");}});p.Children().Append(nearbySwitch);
   auto commands=horizontal();chooseButton=action(L"Choose files",true);chooseButton.Click([this](auto&&,auto&&){chooseNearby();});commands.Children().Append(chooseButton);
-  moreButton=action(L"More");moreFlyout=MenuFlyout();auto saved=MenuFlyoutItem();saved.Text(L"Open saved files");saved.Click([this](auto&&,auto&&){if(!fixture&&nearby)try{nearby->openSavedFolder();}catch(...){text(nearbyStatus,L"No saved files yet.");}});moreFlyout.Items().Append(saved);
+  moreButton=action(L"More");moreFlyout=MenuFlyout();
+  // Official transient acrylic; let WinUI own theme, contrast and fallback.
+  try{moreFlyout.SystemBackdrop(winrt::Microsoft::UI::Xaml::Media::DesktopAcrylicBackdrop());traceStage("native Acrylic menu attached");}catch(hresult_error const&e){traceStage("native menu fallback",static_cast<uint32_t>(e.code()));}
+  auto saved=MenuFlyoutItem();saved.Text(L"Open saved files");saved.Click([this](auto&&,auto&&){if(!fixture&&nearby)try{nearby->openSavedFolder();}catch(...){text(nearbyStatus,L"No saved files yet.");}});moreFlyout.Items().Append(saved);
   trustedMenu=MenuFlyoutSubItem();trustedMenu.Text(L"Trusted devices");moreFlyout.Items().Append(trustedMenu);outgoingMenu=MenuFlyoutSubItem();outgoingMenu.Text(L"Queued files");moreFlyout.Items().Append(outgoingMenu);
   pauseMenu=MenuFlyoutItem();pauseMenu.Text(L"Pause receiving");pauseMenu.Click([this](auto&&,auto&&){if(!fixture){auto s=nearby->snapshot();nearby->setPaused(!s.paused);nearbyTick();}});moreFlyout.Items().Append(pauseMenu);tailnetMenu=MenuFlyoutItem();tailnetMenu.Text(L"Enable existing Tailscale");tailnetMenu.Click([this](auto&&,auto&&){if(!fixture&&nearby){auto s=nearby->snapshot();nearby->setTailnet(!s.tailnetEnabled);}});moreFlyout.Items().Append(tailnetMenu);moreButton.Flyout(moreFlyout);commands.Children().Append(moreButton);p.Children().Append(commands);
   nearbyFilesPanel=StackPanel();nearbyFilesPanel.Spacing(6);filesHeading=label(L"Files",18,true);nearbyFilesPanel.Children().Append(filesHeading);nearbyFilesPanel.Children().Append(files.view);p.Children().Append(nearbyFilesPanel);
@@ -312,7 +315,12 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
   auto dict=Resources();traceStage("create Fluent controls resources");
   auto controls=XamlControlsResources();traceStage("merge Fluent controls resources");
   dict.MergedDictionaries().Append(controls);traceStage("XAML resources");
-  timeline.init();apps.init();appDetails.init();health.init();devices.init();movement.init();paired.init();queue.init();files.init();queuedFiles.init();journalDetails.init();mediaRows.init();window=Window();window.Title(L"Observatory");traceStage("native window");build();traceStage("shell built");window.Activate();traceStage("window activated");
+  timeline.init();apps.init();appDetails.init();health.init();devices.init();movement.init();paired.init();queue.init();files.init();queuedFiles.init();journalDetails.init();mediaRows.init();window=Window();window.Title(L"Observatory");traceStage("native window");
+  // The supported built-in backdrop automatically tracks system theme,
+  // transparency, activation and accessibility; unsupported systems use a
+  // solid system resource. No hard-coded alpha, material color or blur.
+  try{window.SystemBackdrop(winrt::Microsoft::UI::Xaml::Media::MicaBackdrop());traceStage("native Mica attached");}catch(hresult_error const&e){traceStage("native backdrop fallback",static_cast<uint32_t>(e.code()));}
+  build();traceStage("shell built");window.Activate();traceStage("window activated");
   if(!fixture){auto dispatcher=window.DispatcherQueue();auto weak=get_weak();nearby=std::make_shared<obswinui::PersistentNearbySession>([dispatcher,weak]{dispatcher.TryEnqueue([weak]{if(auto self=weak.get())self->nearbyTick();});});nearbyTick();}
   resetProvider();refresh();traceStage("provider refresh queued");
   // Nearby uses host revision events, not a UI poll timer.

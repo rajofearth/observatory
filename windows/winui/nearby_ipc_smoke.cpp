@@ -4,6 +4,9 @@
 #include <iostream>
 #include <thread>
 #include "nearby_ipc_client_win.hpp"
+#include "nearby_ipc_session.hpp"
+#include <atomic>
+#include <memory>
 #include "../native-ui/core/windows_worker_ipc.hpp"
 #include "nearby-host-pin.hpp"
 using obs::J;
@@ -26,6 +29,18 @@ int wmain(int argc,wchar_t** argv){
   auto watched=obsnearby::nearbyWatch(path,-1);obs::need(watched.at("ok").boolean()&&watched.at("snapshot").at("enabled").boolean()==false,"Verified event pipe");
   auto detach=obsnearby::nearbyControl(path,J::obj({{"op",J::st("pair_ui")},{"value",J::bl(false)}}));obs::need(detach.at("ok").boolean()&&detach.at("queued").boolean(),"Detach acknowledged");
   bool rejected=false;try{obsnearby::nearbyControl(path,J::obj({{"op",J::st("read_files")}}));}catch(...){rejected=true;}obs::need(rejected,"Remote/broad command denied");
-  TerminateProcess(process,0);WaitForSingleObject(process,5000);std::cout<<"PASS exact pinned persistent host; SID/session IPC control+event; disabled by default; broad command denied; no discovery or network.\n";return 0;
+  // Exercise the real production adapter, not merely a separately hand-built
+  // snapshot. It must observe the existing exact host without enabling it.
+  auto events=std::make_shared<std::atomic<unsigned>>(0);
+  {
+   obswinui::PersistentNearbySession session([events]{++*events;});
+   std::shared_ptr<const obswinui::NearbySnapshot> actual;
+   for(unsigned i=0;i<40;i++){actual=session.latest();if(actual->hostConnected&&events->load()>0&&actual->status==L"Sharing disabled")break;std::this_thread::sleep_for(std::chrono::milliseconds(150));}
+   obs::need(actual&&actual->hostConnected&&events->load()>0&&actual->status==L"Sharing disabled"&&!actual->enabled&&!actual->available&&!actual->tailnetEnabled&&!actual->tailnetAvailable&&actual->peers.empty()&&actual->outgoing.empty()&&actual->files.empty()&&!actual->prompt,"Live native-view adapter must observe actual disabled host");
+   // A quiet revision must not replace the immutable view's snapshot.
+   auto stable=session.latest();std::this_thread::sleep_for(std::chrono::milliseconds(500));obs::need(session.latest()==stable,"Quiet host caused view churn");
+   session.attachPairUi(false);
+  }
+  TerminateProcess(process,0);WaitForSingleObject(process,5000);std::cout<<"PASS exact pinned persistent host; SID/session IPC control+event; real view adapter observes disabled host; quiet state stable; broad command denied; no discovery or network.\n";return 0;
  }catch(const std::exception& e){if(process.v){TerminateProcess(process,1);WaitForSingleObject(process,5000);}std::cerr<<"FAIL persistent IPC fixture: "<<e.what()<<"\n";return 1;}
 }
