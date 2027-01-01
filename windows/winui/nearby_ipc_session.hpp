@@ -17,7 +17,7 @@ public:
  std::shared_ptr<const NearbySnapshot> latest()const;
  NearbySnapshot snapshot()const{return *latest();}
  void attachPairUi(bool);
- void setEnabled(bool);void setPaused(bool);void setTailnet(bool);
+ void setEnabled(bool);void setPaused(bool);void setTailnet(bool);void pauseSend(std::string id,bool);void stopPreparing();
  void choose(std::vector<std::filesystem::path>);void send(std::string);
  void confirm(std::string,bool);void forget(std::string);void openSavedFolder();
 };

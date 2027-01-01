@@ -171,12 +171,12 @@ struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataP
  std::wstring smokePath;
  std::shared_ptr<obswinui::PersistentNearbySession> nearby;std::shared_ptr<const obswinui::NearbySnapshot> lastNearby;
  ToggleSwitch nearbySwitch{nullptr},pauseSwitch{nullptr};Button chooseButton{nullptr},moreButton{nullptr},pauseButton{nullptr};
- StackPanel peerRows{nullptr},nearbyFilesPanel{nullptr},transferPanel{nullptr};
+ StackPanel peerRows{nullptr},nearbyFilesPanel{nullptr},transferPanel{nullptr},queuedPanel{nullptr};
  TextBlock nearbyStatus{nullptr},filesHeading{nullptr},peerHeading{nullptr},peerEmpty{nullptr},transferTitle{nullptr},transferDetail{nullptr},totalLabel{nullptr};
- ProgressBar fileBar{nullptr},totalBar{nullptr};InfoBar receipt{nullptr};StableList files;
- MenuFlyout moreFlyout{nullptr};MenuFlyoutSubItem trustedMenu{nullptr};MenuFlyoutItem pauseMenu{nullptr},tailnetMenu{nullptr};
+ ProgressBar fileBar{nullptr},totalBar{nullptr};InfoBar receipt{nullptr};StableList files,queuedFiles;
+ MenuFlyout moreFlyout{nullptr};MenuFlyoutSubItem trustedMenu{nullptr},outgoingMenu{nullptr};MenuFlyoutItem pauseMenu{nullptr},tailnetMenu{nullptr};
  std::map<std::string,Button> peerButtons;std::vector<obswinui::NearbyPeer> displayedPeers;
- std::vector<obswinui::NearbyTrusted> displayedTrusted;std::string activePrompt;uint64_t lastReceipt=0;bool notificationsRegistered=false;
+ std::vector<obswinui::NearbyTrusted> displayedTrusted;std::vector<obswinui::NearbyOutgoing> displayedOutgoing;std::string activePrompt;uint64_t lastReceipt=0;bool notificationsRegistered=false;
  bool updatingNearby=false,pairAttached=false;
 std::shared_ptr<obsdash::DashboardProvider> provider;
  HWND owner(){auto native=window.as<::IWindowNative>();HWND h{};check_hresult(native->get_WindowHandle(&h));return h;}
@@ -225,7 +225,7 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
   nearbySwitch=ToggleSwitch();nearbySwitch.Header(box_value(L"Nearby share"));nearbySwitch.OnContent(box_value(L"On"));nearbySwitch.OffContent(box_value(L"Off"));nearbySwitch.Toggled([this](auto&&,auto&&){if(updatingNearby||fixture)return;try{nearby->setEnabled(nearbySwitch.IsOn());}catch(...){text(nearbyStatus,L"Nearby could not be enabled.");}});p.Children().Append(nearbySwitch);
   auto commands=horizontal();chooseButton=action(L"Choose files",true);chooseButton.Click([this](auto&&,auto&&){chooseNearby();});commands.Children().Append(chooseButton);
   moreButton=action(L"More");moreFlyout=MenuFlyout();auto saved=MenuFlyoutItem();saved.Text(L"Open saved files");saved.Click([this](auto&&,auto&&){if(!fixture&&nearby)try{nearby->openSavedFolder();}catch(...){text(nearbyStatus,L"No saved files yet.");}});moreFlyout.Items().Append(saved);
-  trustedMenu=MenuFlyoutSubItem();trustedMenu.Text(L"Trusted devices");moreFlyout.Items().Append(trustedMenu);
+  trustedMenu=MenuFlyoutSubItem();trustedMenu.Text(L"Trusted devices");moreFlyout.Items().Append(trustedMenu);outgoingMenu=MenuFlyoutSubItem();outgoingMenu.Text(L"Queued files");moreFlyout.Items().Append(outgoingMenu);
   pauseMenu=MenuFlyoutItem();pauseMenu.Text(L"Pause receiving");pauseMenu.Click([this](auto&&,auto&&){if(!fixture){auto s=nearby->snapshot();nearby->setPaused(!s.paused);nearbyTick();}});moreFlyout.Items().Append(pauseMenu);tailnetMenu=MenuFlyoutItem();tailnetMenu.Text(L"Enable existing Tailscale");tailnetMenu.Click([this](auto&&,auto&&){if(!fixture&&nearby){auto s=nearby->snapshot();nearby->setTailnet(!s.tailnetEnabled);}});moreFlyout.Items().Append(tailnetMenu);moreButton.Flyout(moreFlyout);commands.Children().Append(moreButton);p.Children().Append(commands);
   nearbyFilesPanel=StackPanel();nearbyFilesPanel.Spacing(6);filesHeading=label(L"Files",18,true);nearbyFilesPanel.Children().Append(filesHeading);nearbyFilesPanel.Children().Append(files.view);p.Children().Append(nearbyFilesPanel);
   peerHeading=label(L"Nearby devices",18,true);p.Children().Append(peerHeading);peerRows=StackPanel();peerRows.Spacing(8);p.Children().Append(peerRows);
@@ -234,7 +234,8 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
   transferTitle=label(L"",20,true);transferPanel.Children().Append(transferTitle);transferDetail=label(L"",14,false,true);transferPanel.Children().Append(transferDetail);
   fileBar=ProgressBar();fileBar.Minimum(0);fileBar.Maximum(100);transferPanel.Children().Append(fileBar);totalLabel=label(L"Overall progress",13,false,true);transferPanel.Children().Append(totalLabel);
   totalBar=ProgressBar();totalBar.Minimum(0);totalBar.Maximum(100);transferPanel.Children().Append(totalBar);
-  pauseButton=action(L"Pause receiving");pauseButton.Click([this](auto&&,auto&&){if(!fixture&&nearby)nearby->setPaused(true);});transferPanel.Children().Append(pauseButton);p.Children().Append(transferPanel);
+  pauseButton=action(L"Pause receiving");pauseButton.Click([this](auto&&,auto&&){if(!fixture&&nearby){auto s=nearby->snapshot();if(s.activity=="Preparing")nearby->stopPreparing();else if(s.activity=="Sending"&&!s.activeId.empty())nearby->pauseSend(s.activeId,true);else if(s.activity=="Receiving")nearby->setPaused(true);}});transferPanel.Children().Append(pauseButton);p.Children().Append(transferPanel);
+  queuedPanel=StackPanel();queuedPanel.Spacing(6);queuedPanel.Children().Append(label(L"Queued files",18,true));queuedPanel.Children().Append(queuedFiles.view);p.Children().Append(queuedPanel);
   receipt=InfoBar();receipt.Severity(InfoBarSeverity::Success);receipt.IsClosable(true);receipt.IsOpen(false);p.Children().Append(receipt);
   applyNearby(obswinui::NearbySnapshot{});
  }
@@ -257,6 +258,13 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
   bool same=next.size()==displayedTrusted.size();if(same)for(size_t i=0;i<next.size();i++)same=same&&next[i].id==displayedTrusted[i].id&&next[i].name==displayedTrusted[i].name;if(same)return;
   trustedMenu.Items().Clear();for(auto& t:next){auto item=MenuFlyoutItem();item.Text(hs(L"Forget "+t.name));auto id=t.id;auto name=t.name;item.Click([this,id,name](auto&&,auto&&){confirmForget(id,name);});trustedMenu.Items().Append(item);}trustedMenu.IsEnabled(!next.empty());displayedTrusted=next;
  }
+ void syncOutgoing(const std::vector<obswinui::NearbyOutgoing>& next){
+  std::vector<std::wstring> rows;for(auto& file:next){auto state=file.paused?L"Paused":file.sent==file.size?L"Waiting for receipt":file.sent?L"Sending":L"Queued";rows.push_back(file.name+L" · "+file.recipient+L" · "+state+(file.sent?L" · "+bytes(file.sent)+L" / "+bytes(file.size):L""));}
+  queuedFiles.apply(rows);visible(queuedPanel,!next.empty());
+  bool same=next.size()==displayedOutgoing.size();if(same)for(size_t i=0;i<next.size();++i)if(next[i].id!=displayedOutgoing[i].id||next[i].name!=displayedOutgoing[i].name||next[i].paused!=displayedOutgoing[i].paused){same=false;break;}
+  if(same)return;
+  outgoingMenu.Items().Clear();for(auto& file:next){auto action=MenuFlyoutItem();action.Text(hs((file.paused?L"Resume ":L"Pause ")+file.name));auto id=file.id;bool pause=!file.paused;action.Click([this,id,pause](auto&&,auto&&){if(!fixture&&nearby)nearby->pauseSend(id,pause);});outgoingMenu.Items().Append(action);}enable(outgoingMenu,!next.empty());displayedOutgoing=next;
+ }
  fire_and_forget confirmForget(std::string id,std::wstring name){auto lifetime=get_strong();ContentDialog d;d.XamlRoot(nav.XamlRoot());d.Title(box_value(hs(L"Forget "+name+L"?")));d.Content(box_value(L"Saved files are kept. New sharing will require verification."));d.PrimaryButtonText(L"Forget device");d.CloseButtonText(L"Cancel");if((co_await d.ShowAsync())==ContentDialogResult::Primary&&!fixture&&nearby)nearby->forget(id);}
  fire_and_forget showPair(obswinui::NearbyPrompt prompt){
   auto lifetime=get_strong();activePrompt=prompt.token;ContentDialog d;d.XamlRoot(nav.XamlRoot());d.Title(box_value(hs(L"Verify "+prompt.name)));
@@ -269,10 +277,12 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
   enable(nearbySwitch,fixture||s.hostConnected);text(nearbyStatus,hs(s.status.empty()?(s.enabled?L"Looking for nearby devices…":L"Nearby is off."):s.status));
   enable(chooseButton,s.available&&!s.busy);for(auto& i:peerButtons)enable(i.second,s.available&&!s.busy);syncPeers(s.peers);for(auto& i:peerButtons)enable(i.second,s.available&&!s.busy);
   files.apply(s.files);visible(nearbyFilesPanel,!s.files.empty());visible(peerHeading,!s.peers.empty());visible(peerRows,!s.peers.empty());visible(peerEmpty,s.enabled&&s.available&&s.peers.empty());
-  syncTrusted(s.trusted);enable(trustedMenu,!s.trusted.empty());enable(moreButton,fixture||s.hostConnected);enable(tailnetMenu,s.enabled);tailnetMenu.Text(s.tailnetEnabled?(s.tailnetAvailable?L"Disable Tailscale (route available)":L"Disable Tailscale (route unavailable)"):L"Enable existing Tailscale");hstring pauseText=s.paused?L"Resume receiving":L"Pause receiving";if(pauseMenu.Text()!=pauseText)pauseMenu.Text(pauseText);
+  syncTrusted(s.trusted);syncOutgoing(s.outgoing);enable(outgoingMenu,!s.outgoing.empty());enable(trustedMenu,!s.trusted.empty());enable(moreButton,fixture||s.hostConnected);enable(tailnetMenu,s.enabled);tailnetMenu.Text(s.tailnetEnabled?(s.tailnetAvailable?L"Disable Tailscale (route available)":L"Disable Tailscale (route unavailable)"):L"Enable existing Tailscale");hstring pauseText=s.paused?L"Resume receiving":L"Pause receiving";if(pauseMenu.Text()!=pauseText)pauseMenu.Text(pauseText);
   const bool realProgress=s.phase==P::Transfer,working=s.phase==P::Working,waiting=s.phase==P::Waiting;
   visible(transferPanel,realProgress||((working||waiting)&&s.busy));visible(transferTitle,realProgress);visible(transferDetail,realProgress);
-  text(transferTitle,hs(s.title));text(transferDetail,hs(s.detail));visible(fileBar,realProgress&&s.fileTotal>0);visible(totalBar,realProgress&&s.totalBytes>s.fileTotal);visible(totalLabel,realProgress&&s.totalBytes>s.fileTotal);visible(pauseButton,realProgress&&s.title.rfind(L"Receiving ",0)==0);
+  text(transferTitle,hs(s.title));text(transferDetail,hs(s.detail));visible(fileBar,realProgress&&s.fileTotal>0);visible(totalBar,realProgress&&s.totalBytes>s.fileTotal);visible(totalLabel,realProgress&&s.totalBytes>s.fileTotal);visible(pauseButton,realProgress&&(s.activity=="Receiving"||s.activity=="Preparing"||(s.activity=="Sending"&&!s.activeId.empty())));
+  auto pauseCaption=s.activity=="Preparing"?L"Stop preparing":s.activity=="Sending"?L"Pause this file":L"Pause receiving";
+  if(unbox_value<hstring>(pauseButton.Content())!=pauseCaption)pauseButton.Content(box_value(pauseCaption));if(!s.aggregateLabel.empty())text(totalLabel,hs(s.aggregateLabel));else text(totalLabel,L"Overall progress");
   if(s.fileTotal){auto value=std::clamp(100.0*s.file/s.fileTotal,0.,100.);if(fileBar.Value()!=value)fileBar.Value(value);}if(s.totalBytes){auto value=std::clamp(100.0*s.total/s.totalBytes,0.,100.);if(totalBar.Value()!=value)totalBar.Value(value);}
   if(s.phase==P::Receipt&&s.receiptId!=lastReceipt){lastReceipt=s.receiptId;receipt.Title(hs(s.title));receipt.Message(hs(s.detail));receipt.IsOpen(true);
    // The persistent background host is the OS notification owner.
@@ -302,7 +312,7 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
   auto dict=Resources();traceStage("create Fluent controls resources");
   auto controls=XamlControlsResources();traceStage("merge Fluent controls resources");
   dict.MergedDictionaries().Append(controls);traceStage("XAML resources");
-  timeline.init();apps.init();appDetails.init();health.init();devices.init();movement.init();paired.init();queue.init();files.init();journalDetails.init();mediaRows.init();window=Window();window.Title(L"Observatory");traceStage("native window");build();traceStage("shell built");window.Activate();traceStage("window activated");
+  timeline.init();apps.init();appDetails.init();health.init();devices.init();movement.init();paired.init();queue.init();files.init();queuedFiles.init();journalDetails.init();mediaRows.init();window=Window();window.Title(L"Observatory");traceStage("native window");build();traceStage("shell built");window.Activate();traceStage("window activated");
   if(!fixture){auto dispatcher=window.DispatcherQueue();auto weak=get_weak();nearby=std::make_shared<obswinui::PersistentNearbySession>([dispatcher,weak]{dispatcher.TryEnqueue([weak]{if(auto self=weak.get())self->nearbyTick();});});nearbyTick();}
   resetProvider();refresh();traceStage("provider refresh queued");
   // Nearby uses host revision events, not a UI poll timer.
@@ -345,6 +355,7 @@ void App::resetProvider(){
  if(scopeText)text(scopeText,fixture?L"Explicit synthetic fixture · not live data":scopeOverride.empty()?L"Local Windows collector · paired reports verified separately":L"Selected local journal · read-only");
 }
 void App::refresh(){
+ if(mediaPreview&&!mediaState.active(nowMs()))mediaPreview.Source(nullptr);
  if(loading||actionBusy||!provider)return;
  std::string day;try{day=to_string(hs(selectedDate));obs::indiaDay(day);}catch(...){text(status[0],L"Enter a date in YYYY-MM-DD format.");return;}
  loading=true;enable(refreshButton,false);enable(phonePicker,false);

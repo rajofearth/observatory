@@ -28,8 +28,10 @@ ARM64 worker/reader can be staged for the user's ARM64 Windows machine.
 - Native controls are updated only when immutable content changes. Real
   receiving/preparing progress is distinguished from queued encrypted files;
   completed delivery requires a signed receipt. The background host owns
-  system notifications. Aggregate progress and outbound pause are not claimed
-  until exposed by the host contract. The exact independent host/IPC disposable
+  system notifications. Per-file and aggregate progress distinguish prepared, sent and verified bytes;
+  observed rate and ETA are shown only when measured. Outbound pause/resume
+  targets the exact queued file; stop preparing preserves already queued files.
+  Pairing is limited to an attached UI client PID and a 30-second renewable lease. The exact independent host/IPC disposable
   fixture is mandatory alongside the full WinUI fixture.
 - Native journal listing and verified metadata, encrypted inbox receive,
   scoped media catalog/folder navigation and verified range-based downloads,

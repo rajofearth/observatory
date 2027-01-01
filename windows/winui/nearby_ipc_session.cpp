@@ -63,24 +63,43 @@ struct PersistentNearbySession::Shared : std::enable_shared_from_this<Shared> {
   for(auto& p:peers.a){need(p.keys({"id","label","route","trusted","online"}),"Peer shape");auto id=obsui::id(p.at("id"));auto name=safeText(p.at("label"),128);auto route=p.at("route").str();bool trusted=p.at("trusted").boolean(),online=p.at("online").boolean();
    need(ids.insert(id).second&&obsui::allowed(route,{"LAN","Tailnet","none","LAN hint"})&&(!online||(trusted&&(route=="LAN"||route=="Tailnet"))),"Peer presence or identity");n.peers.push_back({id,name,trusted,online,obsui::utf16(route)});if(trusted)n.trusted.push_back({id,name});}
   auto& pair=j.at("pending_pair");if(!pair.null()){need(pair.keys({"transcript","label","sas","outgoing"}),"Pair prompt shape");auto token=obsui::hash(pair.at("transcript"));auto sas=pair.at("sas").str();need(sas.size()==6&&sas.find_first_not_of("0123456789")==std::string::npos,"Pair code");n.prompt=NearbyPrompt{token,safeText(pair.at("label"),128),obsui::utf16(sas),!pair.at("outgoing").boolean()};}
-  auto&t=j.at("transfer");need(t.keys({"id","peer","file","phase","verified","total","index","count","receipt"}),"Transfer shape");
-  auto phase=t.at("phase").str();need(obsui::allowed(phase,{"","Preparing","Receiving","Saved"}),"Transfer phase");
+  auto&t=j.at("transfer");
+  need(t.keys({"id","peer","file","phase","verified","total","index","count","receipt","direction","sent","batch_sent","batch_verified","batch_total","batch_known","prepared","rate","eta"}),"Transfer shape");
+  auto phase=t.at("phase").str(),direction=t.at("direction").str();
+  need(obsui::allowed(phase,{"","Preparing","Receiving","Saved","Sending","Delivered","Queued","Awaiting signed receipt","Sending paused","Receiving paused","Interrupted","Preparation stopped"})&&obsui::allowed(direction,{"","send","receive"}),"Transfer phase/direction");
   auto id=t.at("id").str();if(!id.empty())need(obsui::uuid(id),"Transfer identity");
-  auto total=obsui::number(t.at("total"),256LL*1024*1024);auto verified=obsui::number(t.at("verified"),total);auto index=obsui::number(t.at("index"),16),count=obsui::number(t.at("count"),16);bool receipt=t.at("receipt").boolean();need(index<=count&&(!receipt||(phase=="Saved"&&!id.empty()&&verified==total)),"Transfer bounds");
-  auto name=safeText(t.at("file"),240);auto from=safeText(t.at("peer"),128);
-  // The host reports local encryption separately from actual remote receiving.
-  // Idle/stale preparing counters, queued files and unsigned status are not delivery.
-  if((phase=="Receiving"||phase=="Preparing")&&verified<total&&n.enabled&&!n.paused&&n.status.find(L"interrupted")==std::wstring::npos){n.phase=NearbyPhase::Transfer;n.busy=true;n.title=(phase=="Preparing"?L"Preparing ":L"Receiving ")+name;n.file=verified;n.fileTotal=total;
-   n.detail=sizeText(verified)+L" / "+sizeText(total);if(index&&count)n.detail+=L" · File "+std::to_wstring(index)+L" of "+std::to_wstring(count);}
-  auto& out=j.at("outgoing");need(out.type==J::Array&&out.a.size()<=256,"Outgoing cap");std::set<std::string> newDelivered;std::wstring completed;
-  size_t pending=0;for(auto& item:out.a){need(item.keys({"id","name","recipient","size","delivered"}),"Outgoing shape");auto key=obsui::id(item.at("id"));auto file=safeText(item.at("name"),240);safeText(item.at("recipient"),128);obsui::number(item.at("size"),256LL*1024*1024);if(item.at("delivered").boolean()){newDelivered.insert(key);if(baseline&&!delivered.count(key))completed=file;}else ++pending;}
-  if(pending&&!n.busy){n.phase=NearbyPhase::Waiting;n.detail=std::to_wstring(pending)+L" encrypted files queued";n.status=n.detail+L" · waiting for signed receipt";}
+  auto total=obsui::number(t.at("total"),256LL*1024*1024);auto verified=obsui::number(t.at("verified"),total);auto sent=obsui::number(t.at("sent"),total);auto prepared=obsui::number(t.at("prepared"),total);
+  auto index=obsui::number(t.at("index"),16),count=obsui::number(t.at("count"),16);bool receipt=t.at("receipt").boolean();
+  constexpr int64_t maxBatch=16LL*256*1024*1024;
+  auto batchTotal=obsui::number(t.at("batch_total"),maxBatch),batchSent=obsui::number(t.at("batch_sent"),batchTotal),batchVerified=obsui::number(t.at("batch_verified"),batchTotal);
+  bool batchKnown=t.at("batch_known").boolean();auto speed=obsui::number(t.at("rate"),maxBatch);
+  std::optional<uint64_t> eta;if(!t.at("eta").null())eta=obsui::number(t.at("eta"),maxBatch);
+  need(index<=count&&(!receipt||((phase=="Saved"&&direction=="receive"&&!id.empty()&&verified==total)||(phase=="Delivered"&&direction=="send"&&batchKnown&&batchVerified==batchTotal))),"Transfer bounds");
+  auto name=safeText(t.at("file"),240);safeText(t.at("peer"),128);n.activity=phase;n.direction=direction;n.activeId=id;
+  if((phase=="Receiving"||phase=="Sending"||phase=="Preparing")&&n.enabled){
+   n.phase=NearbyPhase::Transfer;n.busy=true;n.fileTotal=total;
+   n.file=phase=="Receiving"?verified:phase=="Sending"?sent:prepared;
+   n.title=(phase=="Preparing"?L"Preparing ":phase=="Sending"?L"Sending ":L"Receiving ")+name;
+   n.detail=sizeText(n.file)+L" / "+sizeText(total)+(phase=="Preparing"?L" encrypted locally":phase=="Sending"?L" sent":L" verified");
+   if(index&&count)n.detail+=L" · File "+std::to_wstring(index)+L" of "+std::to_wstring(count);
+   if(speed)n.detail+=L" · "+sizeText(speed)+L"/s";if(eta)n.detail+=L" · ~"+std::to_wstring(*eta)+L"s remaining";
+   if(batchKnown&&batchTotal){n.totalBytes=batchTotal;n.total=direction=="send"?batchSent:batchVerified;n.aggregateLabel=(direction=="send"?L"Batch sent: ":L"Batch verified: ")+sizeText(n.total)+L" / "+sizeText(batchTotal);if(direction=="send")n.aggregateLabel+=L" · "+sizeText(batchVerified)+L" receipt-confirmed";}
+  }
+  auto& out=j.at("outgoing");need(out.type==J::Array&&out.a.size()<=256,"Outgoing cap");std::set<std::string> newDelivered;std::wstring completed;bool wasBaseline;std::set<std::string> knownDelivered;{std::lock_guard<std::mutex>g(lock);wasBaseline=baseline;knownDelivered=delivered;}
+  size_t pending=0,paused=0;std::set<std::string> outgoingIds;
+  for(auto& item:out.a){
+   need(item.keys({"id","name","recipient","size","delivered","sent","rate","paused","eta"}),"Outgoing shape");
+   auto key=obsui::id(item.at("id"));need(outgoingIds.insert(key).second,"Duplicate outgoing ID");
+   NearbyOutgoing row;row.id=key;row.name=safeText(item.at("name"),240);row.recipient=safeText(item.at("recipient"),128);row.size=obsui::number(item.at("size"),256LL*1024*1024);row.sent=obsui::number(item.at("sent"),row.size);row.rate=obsui::number(item.at("rate"),maxBatch);row.delivered=item.at("delivered").boolean();row.paused=item.at("paused").boolean();if(!item.at("eta").null())row.eta=obsui::number(item.at("eta"),maxBatch);need(!row.delivered||!row.paused,"Delivered pause contradiction");
+   if(row.delivered){newDelivered.insert(key);if(wasBaseline&&!knownDelivered.count(key))completed=row.name;}else{++pending;if(row.paused)++paused;n.outgoing.push_back(std::move(row));}
+  }
+  if(pending&&!n.busy){n.phase=NearbyPhase::Waiting;n.detail=std::to_wstring(pending)+L" encrypted files queued";if(paused)n.detail+=L" · "+std::to_wstring(paused)+L" paused";n.status=n.detail+L" · waiting for receipt";}
   {std::lock_guard<std::mutex>g(lock);
    if(rev<revision)return;
    if(rev==revision&&connected)return;
-   if(n.enabled&&n.available){if(baseline&&!completed.empty()){n.phase=NearbyPhase::Receipt;n.title=L"Delivered: "+completed;n.detail=L"Signed receipt verified.";n.receiptId=++receiptSequence;}
-    if(!baseline)baseline=true;delivered=std::move(newDelivered);}
-   if(receipt&&n.enabled){if(seenSnapshot&&incomingReceipt!=id){n.phase=NearbyPhase::Receipt;n.title=L"Saved: "+name;n.detail=L"Saved file verified.";n.receiptId=++receiptSequence;}incomingReceipt=id;}
+   if(n.hostConnected){if(baseline&&!completed.empty()){n.phase=NearbyPhase::Receipt;n.title=receipt&&direction=="send"?L"Files delivered":L"Delivered: "+completed;n.detail=L"Signed receipt verified.";n.receiptId=++receiptSequence;}
+    if(!baseline&&!out.a.empty())baseline=true;delivered=std::move(newDelivered);}
+   if(receipt&&direction=="receive"&&n.enabled){if(seenSnapshot&&incomingReceipt!=id){n.phase=NearbyPhase::Receipt;n.title=L"Saved: "+name;n.detail=L"Saved file verified.";n.receiptId=++receiptSequence;}incomingReceipt=id;}
    if(host.receiptId&&n.phase!=NearbyPhase::Transfer&&n.phase!=NearbyPhase::Receipt){n.receiptId=host.receiptId;}
    seenSnapshot=true;rev=std::max<int64_t>(rev,0);revision=rev;connected=true;host=std::move(n);queued=false;
   }publish();
@@ -93,6 +112,7 @@ struct PersistentNearbySession::Shared : std::enable_shared_from_this<Shared> {
     if(!connected){
      try{ingest(obsnearby::nearbyControl(path,req("snapshot")));}
      catch(...){if(launches<2){++launches;startHost(path);}std::this_thread::sleep_for(std::chrono::milliseconds(500));ingest(obsnearby::nearbyControl(path,req("snapshot")));}
+     if(connected)launches=0;
     }
     int64_t after;{std::lock_guard<std::mutex>g(lock);after=revision;}ingest(obsnearby::nearbyWatch(path,after));
    }catch(...){fail(L"Nearby background agent unavailable.");{std::lock_guard<std::mutex>g(lock);revision=-1;baseline=false;seenSnapshot=false;incomingReceipt.clear();}for(int i=0;i<10&&!stopping;i++)std::this_thread::sleep_for(std::chrono::milliseconds(200));}
@@ -103,7 +123,7 @@ struct PersistentNearbySession::Shared : std::enable_shared_from_this<Shared> {
     std::unique_lock<std::mutex>g(lock);wake.wait(g,[&]{return stopping||!commands.empty();});if(stopping)break;j=std::move(commands.front());commands.pop_front();}
    try{
     need(connected,"Background agent offline");auto r=obsnearby::nearbyControl(path,j);need(r.keys({"ok","queued"})&&r.at("ok").boolean()&&r.at("queued").boolean(),"Command acknowledgement");
-    {std::lock_guard<std::mutex>g(lock);queued=false;if(j.at("op").str()=="send")chosen.clear();}
+    {std::lock_guard<std::mutex>g(lock);queued=false;if(j.at("op").str()=="send"){baseline=true;chosen.clear();}}
    }catch(...){std::lock_guard<std::mutex>g(lock);queued=false;host.status=L"Request not confirmed. Check the background agent."; }
    publish();
   }
@@ -123,6 +143,8 @@ void PersistentNearbySession::attachPairUi(bool enabled){state->post(flag("pair_
 void PersistentNearbySession::setEnabled(bool b){state->post(flag("enable",b));}
 void PersistentNearbySession::setPaused(bool p){state->post(flag("pause",p));}
 void PersistentNearbySession::setTailnet(bool b){state->post(flag("tailnet",b));}
+void PersistentNearbySession::pauseSend(std::string id,bool b){auto j=flag("pause_send",b);j.o["ids"]=J::arr({J::st(id)});state->post(std::move(j));}
+void PersistentNearbySession::stopPreparing(){state->post(req("stop_preparing"));}
 void PersistentNearbySession::choose(std::vector<std::filesystem::path> f){need(!f.empty()&&f.size()<=16,"File count");{std::lock_guard<std::mutex>g(state->lock);state->chosen=std::move(f);}state->publish();}
 void PersistentNearbySession::send(std::string id){auto j=peer("send",id);std::vector<J> paths;{std::lock_guard<std::mutex>g(state->lock);for(auto&f:state->chosen)paths.push_back(J::st(obsui::utf8(f.wstring())));}need(!paths.empty(),"No selected files");j.o["files"]=J::arr(paths);state->post(std::move(j),true);}
 void PersistentNearbySession::confirm(std::string id,bool yes){auto j=req("confirm");j.o["transcript"]=J::st(id);j.o["matches"]=J::bl(yes);state->post(std::move(j),true);}
