@@ -18,7 +18,7 @@ string endpoint(const Discovered& d){return string(d.tailnet?"tailnet/":"lan/")+
 bool sameLink(const LocalLink&a,const LocalLink&b){return a.address==b.address&&a.prefix==b.prefix&&a.interfaceIndex==b.interfaceIndex;}
 }
 struct NearbyAgent::Impl {
- mutable std::mutex lock;std::condition_variable cv;std::deque<std::function<void()>> commands;
+ mutable std::mutex lock;std::recursive_mutex eventSerial;std::condition_variable cv;std::deque<std::function<void()>> commands;
  NearbySnapshot view; Event event; std::atomic<bool> stopping{false},enabled{false},paused{false},pairUi{false},tailnetEnabled{false},routeDirty{false};
  std::thread worker;std::shared_ptr<WindowsSocketClient> connection;
  std::unique_ptr<Crypto> crypto;std::unique_ptr<WindowsNearbyStorage> storage;std::unique_ptr<PairBroker> broker;
@@ -30,7 +30,7 @@ struct NearbyAgent::Impl {
  Impl(Event e):event(std::move(e)){worker=std::thread([this]{run();});}
  ~Impl(){stopping=true;interrupt();cv.notify_all();if(worker.joinable())worker.join();}
  NearbySnapshot snapshot()const{std::lock_guard<std::mutex> g(lock);return view;}
- void update(std::function<void(NearbySnapshot&)> edit){NearbySnapshot next;{std::lock_guard<std::mutex> g(lock);edit(view);next=view;}if(event)try{event(next);}catch(...){}}
+ void update(std::function<void(NearbySnapshot&)> edit){std::lock_guard<std::recursive_mutex> serial(eventSerial);NearbySnapshot next;{std::lock_guard<std::mutex> g(lock);edit(view);next=view;}if(event)try{event(next);}catch(...){}}
  void status(const string& s){update([&](auto& v){v.status=s;v.enabled=enabled;v.paused=paused;v.available=bool(lan)||bool(tailListener);v.tailnetEnabled=tailnetEnabled;v.tailnetAvailable=bool(tailListener);});}
  void enqueue(std::function<void()> f){std::lock_guard<std::mutex> g(lock);require(commands.size()<32,"Nearby command queue full");commands.push_back(std::move(f));cv.notify_one();}
  void interrupt(){std::shared_ptr<WindowsSocketClient> c;{std::lock_guard<std::mutex> g(lock);c=connection;}if(c)c->stop();}
