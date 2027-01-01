@@ -1,0 +1,18 @@
+#include "nearby_tailnet_win.hpp"
+#include <cassert>
+#include <fstream>
+#include <sstream>
+#include <iostream>
+using namespace obsnearby;
+int main(int argc,char**argv){try{
+ auto c=platformCrypto();auto a=Device{newUuid(*c),c->generate(Purpose::signing),c->generate(Purpose::encryption)},b=Device{newUuid(*c),c->generate(Purpose::signing),c->generate(Purpose::encryption)};
+ auto peer=[&](const Device& d){Peer p;p.id=d.id;p.label="synthetic";p.sign_spki=c->spki(d.sign);p.enc_spki=c->spki(d.enc);return p;};Pair ab{a,peer(b),"",""},ba{b,peer(a),"",""};auto now=nowMs();
+ auto req=makeRoute(*c,ab,routeHint("100.64.1.2","host.example.ts.net",now),now);Replay seen;auto verified=verifyRouteRequest(*c,ba,req,seen,now);auto answer=routeAnswer(*c,ba,verified,routeHint("100.70.1.3","",now),now,"100.64.1.2");assert(verifyRouteAnswer(*c,ab,req,answer,now).at("ip").str()=="100.70.1.3");
+ auto reject=[](auto f){bool rejected=false;try{f();}catch(...){rejected=true;}assert(rejected);};
+ reject([&]{verifyRouteRequest(*c,ba,req,seen,now);});auto wrong=routeAnswer(*c,ba,verified,routeHint("100.70.1.3","",now),now,"100.64.1.5");reject([&]{verifyRouteAnswer(*c,ab,req,wrong,now);});auto forged=answer;forged.o["body"].o["endpoint"].o["ip"]=J::st("100.70.1.4");reject([&]{verifyRouteAnswer(*c,ab,req,forged,now);});reject([&]{verifyRouteAnswer(*c,ab,req,answer,now+ROUTE_LIFETIME+1);});
+ reject([&]{routeAddress("100.100.100.100");});reject([&]{routeAddress("8.8.8.8");});reject([&]{routeHint("100.64.1.2","not-ts.example.com",now);});reject([&]{request(*c,ab,"route",J::obj({}),now);});
+ ExactTailnetPeers allowed;auto ip=routeAddress("100.70.1.3");assert(!allowed.contains(ip));allowed.replace({ip});assert(allowed.contains(ip)&&!allowed.contains(routeAddress("100.70.1.4")));allowed.replace({});assert(!allowed.contains(ip));
+ auto status=obs::Parser(R"({"BackendState":"Running","Self":{"TailscaleIPs":["100.64.1.2","fd7a::1"],"DNSName":"host.example.ts.net."},"Peer":{"id":{"TailscaleIPs":["100.70.1.3"],"DNSName":"peer.example.ts.net."},"unrelated":{"TailscaleIPs":["100.71.1.9"],"DNSName":"else.example.ts.net."}}})").parse();assert(tailSelf(status).first==routeAddress("100.64.1.2"));assert(tailPeer(status,ip)==std::optional<string>{"peer.example.ts.net"});assert(!tailPeer(status,routeAddress("100.70.1.4")));
+ if(argc>=2){std::ifstream f(argv[1]);std::stringstream ss;ss<<f.rdbuf();auto v=obs::Parser(ss.str()).parse();require(v.at("warning").str()=="SYNTHETIC TEST KEYS ONLY");auto d=[&](const J& j){return Device{j.at("id").str(),c->importFixture(Purpose::signing,unbase64(j.at("sign_private_pkcs8_b64").str(),1024),unbase64(j.at("sign_spki").str(),512)),c->importFixture(Purpose::encryption,unbase64(j.at("enc_private_pkcs8_b64").str(),1024),unbase64(j.at("enc_spki").str(),512))};};auto ja=d(v.at("a")),jb=d(v.at("b"));Pair jab{ja,peer(jb),"",""},jba{jb,peer(ja),"",""};Replay fresh;auto t=v.at("time").integer();auto jreq=v.at("request");require(verifyRouteRequest(*c,jba,jreq,fresh,t).at("endpoint").at("ip").str()=="100.64.1.2");require(verifyRouteAnswer(*c,jab,jreq,v.at("response"),t).at("ip").str()=="100.70.1.3");if(argc==3){Replay nativeSeen;auto verifiedNative=verifyRouteRequest(*c,jba,jreq,nativeSeen,t);auto nativeAnswer=routeAnswer(*c,jba,verifiedNative,routeHint("100.70.1.3","",t),t,"100.64.1.2");std::ofstream output(argv[2]);output<<obs::canonical(nativeAnswer);require(bool(output));}std::cout<<"PASS Java → native pinned route capability wire compatibility\n";}
+ std::cout<<"PASS signed route tamper/replay/expiry, exact peer allowlist, existing status-only selected peer, no file-scope expansion\n";return 0;
+ }catch(const std::exception&e){std::cerr<<e.what()<<"\n";return 1;}}

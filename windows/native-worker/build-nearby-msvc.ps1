@@ -20,6 +20,7 @@ function Build-Nearby($name,$sources,$defines,$linker){
  finally { Pop-Location }
 }
 Build-Nearby 'Observatory-Nearby' ($common+@(Join-Path $worker 'src/nearby_window_win.cpp')) @() ($libs+@('user32.lib','gdi32.lib','comctl32.lib','/SUBSYSTEM:WINDOWS'))
+Build-Nearby 'Observatory-Nearby-Agent' ($common+@(Join-Path $worker 'src/nearby_agent_win.cpp')+@(Join-Path $worker 'src/nearby_agent_host_win.cpp')+@(Join-Path $worker 'src/nearby_tailnet_win.cpp')) @() ($libs+@('user32.lib','advapi32.lib','/SUBSYSTEM:WINDOWS'))
 Build-Nearby 'Observatory-Nearby-QA' ($common+@(Join-Path $worker 'test/nearby_storage_win_test.cpp')) @('/DOBS_NEARBY_TEST_FIXTURE') ($libs+@('/SUBSYSTEM:CONSOLE'))
 Build-Nearby 'Observatory-Nearby-Java-QA' @((Join-Path $worker 'test/nearby_java_cross.cpp'),(Join-Path $worker 'src/encoding.cpp'),(Join-Path $worker 'src/wire.cpp'),(Join-Path $worker 'src/crypto_win.cpp')) @('/DOBSRELAY_TEST_FIXTURE') @('bcrypt.lib','ncrypt.lib','crypt32.lib','/SUBSYSTEM:CONSOLE')
 # Existing dashboard candidate opens only the exact freshly-built sibling.
