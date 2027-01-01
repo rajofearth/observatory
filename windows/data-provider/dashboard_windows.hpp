@@ -1,0 +1,27 @@
+#pragma once
+// Production entry adapter for native WinUI/Windows. No collector startup, file exports, network/enrolment, or private path enumeration.
+#include "dashboard_provider.hpp"
+#include "../native-ui/core/windows_worker_ipc.hpp"
+#include <shlobj.h>
+#include <chrono>
+namespace obsdash {
+inline int64_t nowMs(){return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();}
+inline std::wstring defaultCollectorScope(){PWSTR path=nullptr;auto hr=SHGetKnownFolderPath(FOLDERID_LocalAppData,KF_FLAG_DONT_VERIFY,nullptr,&path);if(FAILED(hr)||!path)return{};std::wstring out(path);CoTaskMemFree(path);return out+L"\\ObservatoryPC";}
+struct WindowsConfig { std::wstring collectorScope; string readerSha256; bool readLocal=true; bool readPaired=true; bool readLive=true; };
+struct SystemSampler { uint64_t idle=0,kernel=0,user=0; bool previous=false;
+ static uint64_t filetime(FILETIME f){return (uint64_t(f.dwHighDateTime)<<32)|f.dwLowDateTime;}
+ std::optional<LiveHealth> sample(){LiveHealth h;h.atMs=nowMs();FILETIME i{},k{},u{};if(GetSystemTimes(&i,&k,&u)){auto ni=filetime(i),nk=filetime(k),nu=filetime(u);if(previous&&ni>=idle&&nk>=kernel&&nu>=user){auto di=ni-idle,dk=nk-kernel,du=nu-user;if(dk+du>0&&di<=dk+du)h.cpuPercent=100.0*(dk+du-di)/(dk+du);}idle=ni;kernel=nk;user=nu;previous=true;}
+ MEMORYSTATUSEX m{};m.dwLength=sizeof(m);if(GlobalMemoryStatusEx(&m)&&m.ullAvailPhys<=m.ullTotalPhys&&m.ullTotalPhys<=INT64_MAX){h.memoryTotalBytes=int64_t(m.ullTotalPhys);h.memoryAvailableBytes=int64_t(m.ullAvailPhys);h.memoryPercent=double(m.dwMemoryLoad);}SYSTEM_POWER_STATUS p{};if(GetSystemPowerStatus(&p)){if(p.ACLineStatus<=1)h.acPower=p.ACLineStatus==1;if(p.BatteryFlag!=128&&p.BatteryLifePercent<=100)h.batteryPercent=double(p.BatteryLifePercent);}if(!h.cpuPercent&&!h.batteryPercent&&!h.memoryPercent&&!h.acPower)return{};return h;}
+};
+struct JournalStamp { bool present=false; DWORD volume=0,high=0,low=0,sizeHigh=0,sizeLow=0,writeHigh=0,writeLow=0;
+ bool operator==(const JournalStamp&r)const{return std::tie(present,volume,high,low,sizeHigh,sizeLow,writeHigh,writeLow)==std::tie(r.present,r.volume,r.high,r.low,r.sizeHigh,r.sizeLow,r.writeHigh,r.writeLow);}
+};
+inline JournalStamp stamp(const std::wstring&scope,const std::wstring&name){auto path=scope+L"\\"+name;obs::Handle h(CreateFileW(path.c_str(),FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));if(h.v==INVALID_HANDLE_VALUE){auto e=GetLastError();if(e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND)return{};throw std::runtime_error("journal metadata unavailable");}BY_HANDLE_FILE_INFORMATION i{};obs::need(GetFileInformationByHandle(h,&i)&&!(i.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)),"unsafe journal metadata");return {true,i.dwVolumeSerialNumber,i.nFileIndexHigh,i.nFileIndexLow,i.nFileSizeHigh,i.nFileSizeLow,i.ftLastWriteTime.dwHighDateTime,i.ftLastWriteTime.dwLowDateTime};}
+struct LocalCache{std::optional<Source> source;JournalStamp timeline,health;};
+inline Inputs windowsInputs(WindowsConfig config){Inputs in;auto scope=config.collectorScope.empty()?defaultCollectorScope():config.collectorScope;
+ if(config.readLocal)in.localRead=[scope,hash=config.readerSha256,cache=std::make_shared<LocalCache>()](const Day&day)->std::optional<Source>{if(scope.empty())return{};DWORD attrs=GetFileAttributesW(scope.c_str());if(attrs==INVALID_FILE_ATTRIBUTES){auto e=GetLastError();if(e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND)return{};throw std::runtime_error("collector scope unavailable");}obs::need((attrs&FILE_ATTRIBUTE_DIRECTORY)&&!(attrs&FILE_ATTRIBUTE_REPARSE_POINT),"collector scope unsafe");auto date=std::wstring(day.date.begin(),day.date.end());auto a=stamp(scope,L"timeline-"+date+L".journal"),b=stamp(scope,L"health-"+date+L".journal");if(cache->source&&sameDay(cache->source->day,day)&&!cache->source->trailing&&a==cache->timeline&&b==cache->health)return cache->source;obs::need(obsui::hex64(hash),"reader pin missing");auto exe=obs::siblingTool(L"obs-journal-read.exe");obs::Handle pin(CreateFileW(exe.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));obs::need(pin.v!=INVALID_HANDLE_VALUE,"reader unavailable");BY_HANDLE_FILE_INFORMATION i{};obs::need(GetFileInformationByHandle(pin,&i)&&!(i.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY))&&obsui::digestFile(pin,16*1024*1024)==hash,"reader pin mismatch");auto result=obs::readSourceWindows(scope,day);auto c=stamp(scope,L"timeline-"+date+L".journal"),d=stamp(scope,L"health-"+date+L".journal");if(a==c&&b==d&&!result.trailing){cache->source=result;cache->timeline=a;cache->health=b;}else cache->source.reset();return result;};
+ if(config.readPaired)in.worker=[](const J&j){auto op=j.at("op").str();obs::need(op=="status"||op=="stats_list"||op=="stats_read"||op=="list_queue","dashboard read-only IPC");auto cancel=std::make_shared<std::atomic_bool>(false);auto result=obsui::workerCall(j,cancel,4000);obs::need(result.response.has_value()&&!result.stopped,"worker unavailable");return std::move(*result.response);};
+ if(config.readLive){auto sampler=std::make_shared<SystemSampler>();in.readLive=[sampler]{return sampler->sample();};}return in;
+}
+inline std::unique_ptr<DashboardProvider> makeWindowsProvider(WindowsConfig config){return std::make_unique<DashboardProvider>(windowsInputs(std::move(config)));}
+}
