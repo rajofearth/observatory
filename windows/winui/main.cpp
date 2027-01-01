@@ -21,6 +21,7 @@
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Microsoft.UI.Xaml.Markup.h>
+#include <winrt/Microsoft.UI.Xaml.XamlTypeInfo.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.Windows.AppNotifications.h>
@@ -57,7 +58,7 @@ void traceStage(const char* stage,uint32_t code=0) noexcept{
 }
 void initSmokeTrace(){
  int count=0;auto args=CommandLineToArgvW(GetCommandLineW(),&count);if(!args)return;
- for(int i=1;i+1<count;i++)if(wcscmp(args[i],L"--ui-smoke")==0){smokeTrace=std::wstring(args[i+1])+L".trace";break;}
+ for(int i=1;i+1<count;i++)if(wcscmp(args[i],L"--ui-smoke")==0||wcscmp(args[i],L"--framework-base-probe")==0){smokeTrace=std::wstring(args[i+1])+L".trace";break;}
  LocalFree(args);
 }
 hstring hs(const std::wstring& s){return hstring(s);}
@@ -109,9 +110,14 @@ constexpr Route routes[]={{L"Your day",Symbol::Home},{L"Timeline",Symbol::Clock}
 }
 struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataProvider> {
  using IXamlType=winrt::Microsoft::UI::Xaml::Markup::IXamlType;
- IXamlType GetXamlType(Windows::UI::Xaml::Interop::TypeName const&){return nullptr;}
- IXamlType GetXamlType(hstring const&){return nullptr;}
- com_array<winrt::Microsoft::UI::Xaml::Markup::XmlnsDefinition> GetXmlnsDefinitions(){return {};}
+ // Built-in Fluent control templates use their own XAML types. The simple
+ // official unstyled sample can return null; the styled product cannot.
+ using ControlMetadata=winrt::Microsoft::UI::Xaml::XamlTypeInfo::XamlControlsXamlMetaDataProvider;
+ ControlMetadata controlMetadata{nullptr};
+ ControlMetadata metadata(){if(!controlMetadata){traceStage("control metadata activation");controlMetadata=ControlMetadata();traceStage("control metadata ready");}return controlMetadata;}
+ IXamlType GetXamlType(Windows::UI::Xaml::Interop::TypeName const& name){return metadata().GetXamlType(name);}
+ IXamlType GetXamlType(hstring const& name){return metadata().GetXamlType(name);}
+ com_array<winrt::Microsoft::UI::Xaml::Markup::XmlnsDefinition> GetXmlnsDefinitions(){return metadata().GetXmlnsDefinitions();}
  Window window{nullptr};NavigationView nav{nullptr};DispatcherQueueTimer timer{nullptr},dashboardTimer{nullptr};
  std::vector<ScrollViewer> pages;std::vector<NavigationViewItem> navItems;
  std::vector<TextBlock> status;
@@ -138,7 +144,7 @@ struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataP
  void cancelAndClose(){if(cancelAction)cancelAction->store(true);}
 
  TextBox date{nullptr};TextBlock scopeText{nullptr};Button refreshButton{nullptr};
- std::wstring selectedDate=localDay(),scopeOverride;bool fixture=false,smoke=false,loading=false;
+ std::wstring selectedDate=localDay(),scopeOverride;bool fixture=false,smoke=false,loading=false,frameworkProbe=false;
  std::wstring smokePath;
  std::shared_ptr<obswinui::NearbySession> nearby;std::shared_ptr<const obswinui::NearbySnapshot> lastNearby;
  ToggleSwitch nearbySwitch{nullptr},pauseSwitch{nullptr};Button chooseButton{nullptr},moreButton{nullptr},pauseButton{nullptr};
@@ -153,12 +159,12 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
  HWND owner(){auto native=window.as<::IWindowNative>();HWND h{};check_hresult(native->get_WindowHandle(&h));return h;}
  void parseArgs(){
   int count=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&count);if(!argv)return;
-  for(int i=1;i<count;i++){std::wstring arg=argv[i];if(arg==L"--fixture")fixture=true;else if(arg==L"--ui-smoke"&&i+1<count){fixture=true;smoke=true;smokePath=argv[++i];}else if(arg==L"--collector-scope"&&i+1<count)scopeOverride=argv[++i];else if(arg==L"--date"&&i+1<count)selectedDate=argv[++i];}
+  for(int i=1;i<count;i++){std::wstring arg=argv[i];if(arg==L"--fixture")fixture=true;else if(arg==L"--ui-smoke"&&i+1<count){fixture=true;smoke=true;smokePath=argv[++i];}else if(arg==L"--framework-base-probe"&&i+1<count){fixture=true;frameworkProbe=true;smokePath=argv[++i];}else if(arg==L"--collector-scope"&&i+1<count)scopeOverride=argv[++i];else if(arg==L"--date"&&i+1<count)selectedDate=argv[++i];}
   LocalFree(argv);
  }
  void routeTo(size_t i){if(i>=pages.size()||currentRoute==i)return;currentRoute=i;nav.Content(pages[i]);if(nav.SelectedItem()!=navItems[i])nav.SelectedItem(navItems[i]);if(i==12&&!nearbyStarted&&!fixture){nearbyStarted=true;/* User opts in via native toggle; controller outlives this page. */}}
  StackPanel newPage(size_t i,hstring initial=L""){
-  auto p=pagePanel();p.Children().Append(label(routes[i].name,28,true));
+  traceStage("build route",static_cast<uint32_t>(i));auto p=pagePanel();p.Children().Append(label(routes[i].name,28,true));
   auto st=label(initial,14,false,true);p.Children().Append(st);status.push_back(st);pages.push_back(scroll(p));return p;
  }
  void buildOverview(){
@@ -263,7 +269,16 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
  }
  void OnLaunched(LaunchActivatedEventArgs const&){
   traceStage("OnLaunched");
-  parseArgs();ResourceDictionary resources;resources.MergedDictionaries().Append(XamlControlsResources());Resources(resources);traceStage("XAML resources");
+  parseArgs();traceStage("arguments parsed");
+  if(frameworkProbe){ // Diagnostic only: no provider, subprocess or network.
+   window=Window();traceStage("base native Window");
+   StackPanel panel;Button button;button.Content(box_value(L"Native framework probe"));panel.Children().Append(button);window.Content(panel);window.Activate();traceStage("base native Window activated");
+   auto probe=window.DispatcherQueue().CreateTimer();probe.Interval(std::chrono::milliseconds(500));probe.IsRepeating(false);probe.Tick([this,probe,button](auto&&,auto&&){bool ok=button.Content()!=nullptr&&button.IsLoaded();std::ofstream out{std::filesystem::path(smokePath)};out<<(ok?"PASS base native Window":"FAIL base native Window")<<"\n";out.close();window.Close();});probe.Start();return;
+  }
+  metadata();traceStage("existing application resources");
+  auto dict=Resources();traceStage("create Fluent controls resources");
+  auto controls=XamlControlsResources();traceStage("merge Fluent controls resources");
+  dict.MergedDictionaries().Append(controls);traceStage("XAML resources");
   timeline.init();apps.init();appDetails.init();health.init();devices.init();movement.init();paired.init();queue.init();files.init();journalDetails.init();mediaRows.init();window=Window();window.Title(L"Observatory");traceStage("native window");if(!fixture)nearby=std::make_shared<obswinui::NearbySession>();build();traceStage("shell built");window.Activate();traceStage("window activated");
   resetProvider();refresh();traceStage("provider refresh queued");
   timer=window.DispatcherQueue().CreateTimer();timer.Interval(std::chrono::milliseconds(400));timer.Tick([this](auto&&,auto&&){nearbyTick();});timer.Start();
@@ -352,8 +367,8 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
   auto hr=MddBootstrapInitialize2(WINDOWSAPPSDK_RELEASE_MAJORMINOR,WINDOWSAPPSDK_RELEASE_VERSION_TAG_W,version,0);
   traceStage("bootstrap result",static_cast<uint32_t>(hr));
   if(FAILED(hr))return static_cast<int>(hr);
-  Application::Start([](auto&&){traceStage("Application::Start callback");auto app=make<App>();app.UnhandledException([](auto&&,UnhandledExceptionEventArgs const& args){traceStage("XAML unhandled exception",static_cast<uint32_t>(args.Exception()));});traceStage("App constructed");});
+  Application::Start([](auto&&){traceStage("Application::Start callback");auto app=make<App>();app.UnhandledException([](auto&&,UnhandledExceptionEventArgs const& args){traceStage("XAML unhandled exception",static_cast<uint32_t>(args.Exception()));if(!smokeTrace.empty())try{auto message=to_string(args.Message());traceStage(message.c_str());}catch(...){}});traceStage("App constructed");});
   traceStage("application returned");MddBootstrapShutdown();traceStage("bootstrap shutdown");
   return 0;
- }catch(hresult_error const& ex){traceStage("HRESULT exception",static_cast<uint32_t>(ex.code()));return static_cast<int>(ex.code());}catch(...){traceStage("C++ exception",1);return 1;}
+ }catch(hresult_error const& ex){traceStage("HRESULT exception",static_cast<uint32_t>(ex.code()));if(!smokeTrace.empty())try{auto message=to_string(ex.message());traceStage(message.c_str());}catch(...){}return static_cast<int>(ex.code());}catch(...){traceStage("C++ exception",1);return 1;}
 }

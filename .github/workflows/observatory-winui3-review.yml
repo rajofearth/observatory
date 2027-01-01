@@ -72,6 +72,16 @@ jobs:
             if($LASTEXITCODE){Write-Warning "Runtime registration listing unavailable: $LASTEXITCODE"}
           } catch { Write-Warning "Runtime registration listing unavailable" }
           Write-Host "Interactive session: $([Environment]::UserInteractive)"
+          # Diagnostic-only base Window probe, deliberately no Fluent resources
+          # or app features. Always run the actual mandatory product fixture after it.
+          try {
+            $probePath=Join-Path (Resolve-Path review-output).Path 'WINUI-BASE-PROBE.txt'
+            $probe=Start-Process (Resolve-Path review-output/Observatory-WinUI.exe) -ArgumentList ('--framework-base-probe "'+$probePath+'"') -PassThru
+            if(!$probe.WaitForExit(15000)){Stop-Process -Id $probe.Id -Force;Write-Warning 'Base framework probe timed out'}
+            else{Write-Host ("Base framework probe exit: 0x{0:X8}" -f $probe.ExitCode)}
+            if(Test-Path "$probePath.trace"){Get-Content "$probePath.trace"}
+            if(Test-Path $probePath){Get-Content $probePath}
+          } catch {Write-Warning 'Base framework probe unavailable; mandatory product fixture still runs'}
           $start=Get-Date
           $p=Start-Process (Resolve-Path review-output/Observatory-WinUI.exe) -ArgumentList ('--ui-smoke "'+$path+'"') -PassThru
           $timedOut=!$p.WaitForExit(30000)
