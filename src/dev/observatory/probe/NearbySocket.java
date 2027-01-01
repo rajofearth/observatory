@@ -27,23 +27,26 @@ final class NearbySocket {
         return parsed;
     }
     static final class Client implements NearbyFileExchange.Channel,AutoCloseable {
-        final InetAddress address;final int port;final boolean loopback;volatile Socket socket;volatile boolean closed;DataInputStream in;DataOutputStream out;
-        Client(InetAddress a,int port,boolean test)throws Exception{if(!local(a,test)||port<1||port>65535)throw new SecurityException("Local discovered peer required");address=a;this.port=port;loopback=test;}
-        private void connect()throws Exception{if(closed)throw new IOException("Connection closed");if(socket!=null)return;Socket s=new Socket();socket=s;try{s.connect(new InetSocketAddress(address,port),CONNECT_MS);s.setKeepAlive(true);s.setTcpNoDelay(true);s.setSoTimeout(IDLE_MS);in=new DataInputStream(new BufferedInputStream(s.getInputStream()));out=new DataOutputStream(new BufferedOutputStream(s.getOutputStream()));if(closed)throw new IOException("Connection closed");}catch(Exception e){s.close();socket=null;throw e;}}
+        final InetAddress address;final int port;final boolean loopback;final javax.net.SocketFactory factory;final InetAddress source;volatile Socket socket;volatile boolean closed;DataInputStream in;DataOutputStream out;
+        Client(InetAddress a,int port,boolean test)throws Exception{if(!local(a,test)||port<1||port>65535)throw new SecurityException("Local discovered peer required");address=a;this.port=port;loopback=test;factory=null;source=null;}
+        Client(InetAddress remote,InetAddress own,javax.net.SocketFactory network,java.util.function.Predicate<InetAddress> admitted)throws Exception{NearbyRoute.address(remote.getHostAddress());NearbyRoute.address(own.getHostAddress());if(network==null||!admitted.test(remote)||remote.equals(own))throw new SecurityException("Exact authorized VPN route required");address=remote;port=NearbyRoute.PORT;loopback=false;factory=network;source=own;}
+        private void connect()throws Exception{if(closed)throw new IOException("Connection closed");if(socket!=null)return;Socket s=factory==null?new Socket():factory.createSocket();socket=s;try{if(source!=null)s.bind(new InetSocketAddress(source,0));s.connect(new InetSocketAddress(address,port),CONNECT_MS);s.setKeepAlive(true);s.setTcpNoDelay(true);s.setSoTimeout(IDLE_MS);in=new DataInputStream(new BufferedInputStream(s.getInputStream()));out=new DataOutputStream(new BufferedOutputStream(s.getOutputStream()));if(closed)throw new IOException("Connection closed");}catch(Exception e){s.close();socket=null;throw e;}}
         @Override public synchronized JSONObject call(JSONObject request)throws Exception{try{connect();write(out,request);return read(socket,in);}catch(Exception e){close();throw e;}}
         @Override public void close(){closed=true;Socket s=socket;if(s!=null)try{s.close();}catch(IOException ignored){}}
     }
     // Pairing waits for humans, not a TCP connection. Each signed request owns its socket.
     static JSONObject pairCall(Client client,JSONObject request)throws Exception{try(Client c=client){return c.call(request);}}
     static final class Server implements AutoCloseable {
-        private final ServerSocket server;private final Thread accept;private final Set<Socket> active=Collections.synchronizedSet(new HashSet<>());private final ThreadPoolExecutor workers;private final boolean loopback;private final Handler handler;private volatile boolean open=true;
-        Server(InetAddress bind,boolean test,Handler h)throws Exception{
-            if(!local(bind,test))throw new SecurityException("Local interface required");loopback=test;handler=h;server=new ServerSocket();server.bind(new InetSocketAddress(bind,0),4);
+        private final ServerSocket server;private final Thread accept;private final Set<Socket> active=Collections.synchronizedSet(new HashSet<>());private final ThreadPoolExecutor workers;private final boolean loopback;private final java.util.function.Predicate<InetAddress> admitted;private final Handler handler;private volatile boolean open=true;
+        Server(InetAddress bind,boolean test,Handler h)throws Exception{this(bind,0,test,null,h);}
+        Server(InetAddress bind,java.util.function.Predicate<InetAddress> allowed,Handler h)throws Exception{this(bind,NearbyRoute.PORT,false,allowed,h);}
+        private Server(InetAddress bind,int port,boolean test,java.util.function.Predicate<InetAddress> allowed,Handler h)throws Exception{
+            if(allowed==null){if(!local(bind,test))throw new SecurityException("Local interface required");}else NearbyRoute.address(bind.getHostAddress());loopback=test;admitted=allowed;handler=h;server=new ServerSocket();server.bind(new InetSocketAddress(bind,port),4);
             workers=new ThreadPoolExecutor(4,4,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(4),r->{Thread t=new Thread(r,"Nearby-file");t.setDaemon(true);return t;});
             accept=new Thread(this::listen,"Nearby-accept");accept.setDaemon(true);accept.start();
         }
         int port(){return server.getLocalPort();}
-        private void listen(){while(open)try{Socket s=server.accept();if(!local(s.getInetAddress(),loopback)){s.close();continue;}active.add(s);try{workers.execute(()->serve(s));}catch(RejectedExecutionException e){active.remove(s);s.close();}}catch(IOException e){if(open)close();}}
+        private void listen(){while(open)try{Socket s=server.accept();if(!(admitted==null?local(s.getInetAddress(),loopback):admitted.test(s.getInetAddress()))){s.close();continue;}active.add(s);try{workers.execute(()->serve(s));}catch(RejectedExecutionException e){active.remove(s);s.close();}}catch(IOException e){if(open)close();}}
         private void serve(Socket s){try(Socket c=s){c.setTcpNoDelay(true);c.setKeepAlive(true);c.setSoTimeout(IDLE_MS);DataInputStream in=new DataInputStream(new BufferedInputStream(c.getInputStream()));DataOutputStream out=new DataOutputStream(new BufferedOutputStream(c.getOutputStream()));
                 while(open){JSONObject request=read(c,in);JSONObject response=handler.handle(request);if(!open)break;write(out,response);handler.sent(request,response);}
             }catch(Exception ignored){/* Fail closed; reconnect and retry only on a fresh signed request. */}finally{active.remove(s);}}

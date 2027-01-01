@@ -10,7 +10,7 @@ trap 'rm -rf "$temp"' EXIT
 java -jar "$ECJ_JAR" -warn:none -source 8 -target 8 -cp "$ANDROID_JAR" -d "$temp/android" $(find src -name '*.java')
 echo "API 30 source compilation passed."
 base=src/dev/observatory/probe
-sources=(RelayCrypto RelayFileQueue RelayIncoming RelayHttp RelayPairing NearbyTrust NearbyPairBroker NearbyFileExchange NearbyChunkCache NearbySocket NearbyProgress NearbyOutboundMeter NearbyAutoReceive NearbyResolveQueue NearbyPresence NearbyRunPolicy BackupFormat BatteryAccessPolicy BatchPolicy CaptureEpoch CaptureWindows HourBuckets IntervalMath OfflineMapData MapTiles MapTileCachePolicy MapTileHttp RouteViewport OutboxRecovery ReportProjection StepDelta SyncRetryPolicy UpdatePolicy)
+sources=(RelayCrypto RelayFileQueue RelayIncoming RelayHttp RelayPairing NearbyTrust NearbyPairBroker NearbyFileExchange NearbyChunkCache NearbySocket NearbyProgress NearbyOutboundMeter NearbyAutoReceive NearbyResolveQueue NearbyPresence NearbyRoute NearbyRunPolicy BackupFormat BatteryAccessPolicy BatchPolicy CaptureEpoch CaptureWindows HourBuckets IntervalMath OfflineMapData MapTiles MapTileCachePolicy MapTileHttp RouteViewport OutboxRecovery ReportProjection StepDelta SyncRetryPolicy UpdatePolicy)
 files=()
 for f in "${sources[@]}"; do files+=("$base/$f.java"); done
 java -jar "$ECJ_JAR" -warn:none -source 8 -target 8 -cp "$JSON_JAR" -d "$temp/host" "${files[@]}" tests/dev/observatory/probe/*Test.java

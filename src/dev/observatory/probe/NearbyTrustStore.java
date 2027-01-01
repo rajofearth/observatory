@@ -24,5 +24,18 @@ final class NearbyTrustStore implements NearbyPairBroker.Trust {
     synchronized List<RelayCrypto.Peer> peers()throws Exception{
         List<RelayCrypto.Peer> out=new ArrayList<>();for(String key:prefs.getAll().keySet())if(key.startsWith("peer-")){RelayCrypto.Peer peer=known(key.substring(5));if(peer!=null)out.add(peer);}return out;
     }
-    public synchronized void forget(String id)throws Exception{if(!RelayCrypto.uuid(id))throw new SecurityException("Peer id");if(!prefs.edit().remove("peer-"+id).commit())throw new java.io.IOException("Could not revoke local file trust");}
+    synchronized void rememberRoute(RelayCrypto.Peer peer,JSONObject hint,long now)throws Exception{
+        RelayCrypto.Peer pin=known(peer.id);if(pin==null||!NearbyTrust.same(pin,peer))throw new SecurityException("No route trust");
+        String key="route-"+peer.id;NearbyRoute.validateHint(hint,now);if(hint.length()==0)return;
+        JSONObject bound=new JSONObject().put("fingerprint",NearbyTrust.identityFingerprint(pin)).put("endpoint",hint);
+        if(!prefs.edit().putString(key,Store.get(app).seal(bound.toString())).commit())throw new java.io.IOException("Route state unavailable");
+    }
+    synchronized JSONObject route(RelayCrypto.Peer peer,long now)throws Exception{
+        RelayCrypto.Peer pin=known(peer.id);if(pin==null||!NearbyTrust.same(pin,peer))return null;
+        String sealed=prefs.getString("route-"+peer.id,null);if(sealed==null)return null;
+        try{JSONObject d=new JSONObject(Store.get(app).open(sealed));RelayPairing.exact(d,"fingerprint","endpoint");
+        if(!NearbyTrust.identityFingerprint(pin).equals(d.getString("fingerprint")))return null;
+        return NearbyRoute.validateHint(d.getJSONObject("endpoint"),now);}catch(Exception e){return null;}
+    }
+    public synchronized void forget(String id)throws Exception{if(!RelayCrypto.uuid(id))throw new SecurityException("Peer id");if(!prefs.edit().remove("peer-"+id).remove("route-"+id).commit())throw new java.io.IOException("Could not revoke local file trust");}
 }
