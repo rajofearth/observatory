@@ -17,17 +17,20 @@ ARM64 worker/reader can be staged for the user's ARM64 Windows machine.
   use the real typed data provider with canonical read-only local collector
   scope, separated per-device totals, cached signed phone data, source
   availability and explicit source/date choices. Missing data is not a fixture.
-- Nearby share is an integrated page with app-scoped controller, state-driven
-  peer rows keyed by device ID, explicit file picker, device-tap send, actual
-  pairing code confirmation, trusted revoke, receiving pause/resume and saved
-  folder. Existing 057 transport functions are reused without wire or crypto
-  changes. The app-session background controller remains alive during route changes. The UI posts commands to a bounded queue and receives deduplicated immutable snapshots; it never blocks on radio, file-transfer or trust operations.
-  The separate persistent service/IPC migration is a follow-on, not complete
-  in this review candidate.
-- Active transfer progress only appears when active. Signed receipt success
-  is one in-app notification and best-effort Windows app notification;
-  no notifications from fixture mode. The UI checks immutable snapshots and
-  changes only differing rows/properties, not rebuilding or painting pages.
+- Nearby share is a native page backed by an independent current-user tray
+  process. The frontend verifies the exact source-built sibling SHA-256 before
+  launch, then uses its SID/session-bound control and revision event pipes.
+  No sockets, discovery, trust or storage ownership lives in the UI. Chosen
+  paths remain in the local view until an explicit recipient tap. Verified
+  route and online state are separate; unavailable hosts do not become fake
+  devices. No new startup registration is performed. Enabling sharing or
+  existing Tailscale is explicit; saved preferences survive closing the app.
+- Native controls are updated only when immutable content changes. Real
+  receiving/preparing progress is distinguished from queued encrypted files;
+  completed delivery requires a signed receipt. The background host owns
+  system notifications. Aggregate progress and outbound pause are not claimed
+  until exposed by the host contract. The exact independent host/IPC disposable
+  fixture is mandatory alongside the full WinUI fixture.
 - Native journal listing and verified metadata, encrypted inbox receive,
   scoped media catalog/folder navigation and verified range-based downloads,
   enrolled relay file queue/send/resume/receive, and PC-day sharing use explicit
@@ -36,7 +39,7 @@ ARM64 worker/reader can be staged for the user's ARM64 Windows machine.
   the native file picker. Worker calls are bounded off the UI thread and receipts
   are shown only when validated. These action surfaces are source-complete for
   the listed flows but not yet compiled or physically verified; verified selected-item thumbnail preview, local media pagination and journal clip pagination
-  are wired. More advanced interaction refinements and the persistent Nearby IPC host remain
+  are wired. More advanced interaction refinements and the advanced interaction refinements remain
   subsequent migration work. The previous UI remains available in Git for
   rollback. No public release.
 

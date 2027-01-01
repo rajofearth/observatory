@@ -1,4 +1,6 @@
 #pragma once
+#ifndef OBS_SHARED_JSON_HPP
+#define OBS_SHARED_JSON_HPP
 // Bounded native JSON parser: strict UTF-8, duplicate-key rejection, no unchecked conversion.
 // Canonical serialization is supported only for exact integer/string/bool/null objects used by OBS1.
 #include <string>
@@ -45,3 +47,5 @@ public:Parser(const string&s,size_t maxBytes=8u*1024u*1024u,size_t maxNodes=5000
 inline string quoted(const string&s){string o="\"";const char*hex="0123456789abcdef";for(size_t i=0;i<s.size();){size_t p=i;auto c=utfNext(s,i);if(c=='"'||c=='\\'){o+='\\';o+=(char)c;}else if(c<32){switch(c){case 8:o+="\\b";break;case 9:o+="\\t";break;case 10:o+="\\n";break;case 12:o+="\\f";break;case 13:o+="\\r";break;default:o+="\\u00";o+=hex[c>>4];o+=hex[c&15];}}else o.append(s,p,i-p);}return o+'"';}
 inline string canonical(const J&v){switch(v.type){case J::Null:return "null";case J::Bool:return v.b?"true":"false";case J::Number:return std::to_string(v.integer());case J::Str:return quoted(v.s);case J::Array:{string s="[";for(auto&i:v.a){if(s.size()>1)s+=',';s+=canonical(i);}return s+"]";}case J::Object:{string s="{";for(auto&[k,i]:v.o){if(k.empty())throw std::runtime_error("empty canonical key");for(unsigned char c:k)if(c>127)throw std::runtime_error("non-ascii canonical key");if(s.size()>1)s+=',';s+=quoted(k)+':'+canonical(i);}return s+"}";}}throw std::runtime_error("JSON type");}
 }
+
+#endif // OBS_SHARED_JSON_HPP

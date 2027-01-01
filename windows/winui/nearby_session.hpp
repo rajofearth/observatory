@@ -10,8 +10,8 @@
 #include <tuple>
 namespace obswinui {
 inline bool equivalent(const NearbySnapshot&a,const NearbySnapshot&b){
- if(std::tie(a.enabled,a.available,a.busy,a.paused,a.phase,a.status,a.title,a.detail,a.file,a.fileTotal,a.total,a.totalBytes,a.receiptId,a.peers,a.files)!=
-    std::tie(b.enabled,b.available,b.busy,b.paused,b.phase,b.status,b.title,b.detail,b.file,b.fileTotal,b.total,b.totalBytes,b.receiptId,b.peers,b.files)) return false;
+ if(std::tie(a.enabled,a.available,a.busy,a.paused,a.tailnetEnabled,a.tailnetAvailable,a.hostConnected,a.phase,a.status,a.title,a.detail,a.file,a.fileTotal,a.total,a.totalBytes,a.receiptId,a.peers,a.files)!=
+    std::tie(b.enabled,b.available,b.busy,b.paused,b.tailnetEnabled,b.tailnetAvailable,b.hostConnected,b.phase,b.status,b.title,b.detail,b.file,b.fileTotal,b.total,b.totalBytes,b.receiptId,b.peers,b.files)) return false;
  if(a.trusted.size()!=b.trusted.size()||bool(a.prompt)!=bool(b.prompt))return false;
  for(size_t i=0;i<a.trusted.size();++i)if(a.trusted[i].id!=b.trusted[i].id||a.trusted[i].name!=b.trusted[i].name)return false;
  return !a.prompt||(std::tie(a.prompt->token,a.prompt->name,a.prompt->code,a.prompt->incoming)==std::tie(b.prompt->token,b.prompt->name,b.prompt->code,b.prompt->incoming));

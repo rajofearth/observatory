@@ -12,7 +12,6 @@ endif()
 set(WORKER "${CMAKE_CURRENT_SOURCE_DIR}/../native-worker")
 set(SRC "${WORKER}/src")
 add_library(obs-backend STATIC
-  nearby_controller.cpp
   "${SRC}/encoding.cpp" "${SRC}/wire.cpp" "${SRC}/crypto_win.cpp" "${SRC}/client.cpp"
   "${SRC}/control.cpp" "${SRC}/stats_transport.cpp" "${SRC}/audio_journal.cpp"
   "${SRC}/media_range_win.cpp" "${SRC}/winhttp.cpp" "${SRC}/local_win.cpp"
@@ -23,6 +22,29 @@ set_target_properties(obs-backend PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIR
 target_compile_definitions(obs-backend PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN NTDDI_VERSION=0x0A000005)
 target_compile_options(obs-backend PRIVATE /bigobj /utf-8 /EHsc)
 target_include_directories(obs-backend PRIVATE "${WORKER}/include")
+add_executable(Observatory-Nearby-Agent WIN32
+  "${SRC}/nearby_agent_win.cpp" "${SRC}/nearby_agent_host_win.cpp" "${SRC}/nearby_tailnet_win.cpp")
+set_target_properties(Observatory-Nearby-Agent PROPERTIES CXX_STANDARD 17)
+target_compile_definitions(Observatory-Nearby-Agent PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN NTDDI_VERSION=0x0A000005 _WIN32_WINNT=0x0A00)
+target_compile_options(Observatory-Nearby-Agent PRIVATE /bigobj /utf-8 /EHsc)
+target_include_directories(Observatory-Nearby-Agent PRIVATE "${WORKER}/include")
+target_link_libraries(Observatory-Nearby-Agent PRIVATE obs-backend bcrypt ncrypt crypt32 winhttp shell32 ole32 uuid dnsapi iphlpapi ws2_32 user32 advapi32)
+set(PIN "${CMAKE_CURRENT_BINARY_DIR}/nearby-host-pin.hpp")
+add_custom_command(OUTPUT "${PIN}"
+  COMMAND ${CMAKE_COMMAND} -DINPUT=$<TARGET_FILE:Observatory-Nearby-Agent> -DOUTPUT=${PIN} -P "${CMAKE_CURRENT_SOURCE_DIR}/pin-host.cmake"
+  DEPENDS Observatory-Nearby-Agent "${CMAKE_CURRENT_SOURCE_DIR}/pin-host.cmake")
+add_library(obs-ipc STATIC nearby_ipc_session.cpp "${SRC}/nearby_ipc_client_win.cpp" "${PIN}")
+set_target_properties(obs-ipc PROPERTIES CXX_STANDARD 17)
+target_compile_definitions(obs-ipc PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN NTDDI_VERSION=0x0A000005)
+target_compile_options(obs-ipc PRIVATE /bigobj /utf-8 /EHsc)
+target_include_directories(obs-ipc PRIVATE "${WORKER}/include" "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(obs-ipc PUBLIC obs-backend advapi32 bcrypt shell32 ole32 uuid)
+add_executable(Observatory-Nearby-IPC-QA nearby_ipc_smoke.cpp "${PIN}")
+set_target_properties(Observatory-Nearby-IPC-QA PROPERTIES CXX_STANDARD 17)
+target_compile_definitions(Observatory-Nearby-IPC-QA PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN NTDDI_VERSION=0x0A000005)
+target_compile_options(Observatory-Nearby-IPC-QA PRIVATE /bigobj /utf-8 /EHsc)
+target_include_directories(Observatory-Nearby-IPC-QA PRIVATE "${WORKER}/include" "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(Observatory-Nearby-IPC-QA PRIVATE obs-ipc bcrypt advapi32 shell32 ole32 uuid)
 add_executable(Observatory-WinUI WIN32 main.cpp app.manifest)
 target_compile_definitions(Observatory-WinUI PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN NTDDI_VERSION=0x0A000005)
 target_compile_options(Observatory-WinUI PRIVATE /bigobj /utf-8 /EHsc)
@@ -33,7 +55,7 @@ else()
   set(ARCH x64)
 endif()
 target_link_directories(Observatory-WinUI PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.winapp/lib/${ARCH}")
-target_link_libraries(Observatory-WinUI PRIVATE obs-backend WindowsApp.lib OneCoreUap.lib Microsoft.WindowsAppRuntime.Bootstrap.lib bcrypt ncrypt crypt32 winhttp shell32 ole32 uuid dnsapi iphlpapi ws2_32 user32)
+target_link_libraries(Observatory-WinUI PRIVATE obs-ipc WindowsApp.lib OneCoreUap.lib Microsoft.WindowsAppRuntime.Bootstrap.lib bcrypt ncrypt crypt32 winhttp shell32 ole32 uuid dnsapi iphlpapi ws2_32 user32)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.winapp/bin/${ARCH}")
   add_custom_command(TARGET Observatory-WinUI POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/.winapp/bin/${ARCH}" "$<TARGET_FILE_DIR:Observatory-WinUI>")

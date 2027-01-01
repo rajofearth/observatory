@@ -46,8 +46,10 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           New-Item -ItemType Directory -Path review-output | Out-Null
-          Copy-Item winui-build/Release/* review-output -Recurse -Force
-          Get-ChildItem review-output -Filter 'WebView2Loader.dll' -Recurse | Remove-Item -Force
+          # Exact executables and bootstrap only; no static libs or unused ML/WebView packages.
+          foreach($f in @('Observatory-WinUI.exe','Observatory-Nearby-Agent.exe','Observatory-Nearby-IPC-QA.exe','Microsoft.WindowsAppRuntime.Bootstrap.dll')){
+            Copy-Item (Join-Path winui-build/Release $f) review-output -ErrorAction Stop
+          }
           Get-ChildItem review-output -File -Recurse | ForEach-Object {
             $relative=$_.FullName.Substring((Resolve-Path review-output).Path.Length+1)
             "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $relative"
@@ -94,6 +96,14 @@ jobs:
             Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=$start} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'Observatory-WinUI.exe' } | Select-Object -First 4 TimeCreated,Id,ProviderName,Message | Format-List
             throw "WinUI fixture smoke failed: $exit"
           }
+      - name: Verify exact persistent host IPC on a disposable x64 runner
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $path=Join-Path (Resolve-Path review-output).Path 'NEARBY-IPC-SMOKE.txt'
+          & (Resolve-Path review-output/Observatory-Nearby-IPC-QA.exe) --explicit-empty-host-fixture 2>&1 | Tee-Object -FilePath $path
+          if($LASTEXITCODE -ne 0 -or ((Get-Content $path -Raw) -notmatch '^PASS')){throw 'Exact persistent host IPC fixture failed'}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
