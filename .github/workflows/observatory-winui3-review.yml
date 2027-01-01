@@ -1,0 +1,77 @@
+name: Observatory official WinUI 3 review candidate
+on:
+  push:
+    branches: ['review/winui3-rebuild']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-winui:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, ARM64]
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Restore pinned official Windows SDK and WinUI headers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cliZip = Join-Path $env:RUNNER_TEMP 'winappcli-0.9.0.zip'
+          $cliDir = Join-Path $env:RUNNER_TEMP 'winappcli-0.9.0'
+          Invoke-WebRequest -Uri 'https://github.com/microsoft/WinAppCli/releases/download/v0.9.0/winappcli-x64.zip' -OutFile $cliZip
+          if((Get-FileHash -Algorithm SHA256 $cliZip).Hash.ToLower() -ne '6532dd5f90eadc348f9a781dd181ef12a5ccb090e561497c6b754d30ba235915'){throw 'WinApp CLI hash mismatch'}
+          Expand-Archive -Path $cliZip -DestinationPath $cliDir
+          $winapp = Get-ChildItem $cliDir -Filter winapp.exe -Recurse | Select-Object -First 1
+          if (!$winapp) { throw 'Pinned WinApp CLI missing' }
+          $winapp.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          Push-Location windows/winui
+          try { & $winapp.FullName restore; if($LASTEXITCODE){ throw 'WinApp SDK restore failed' } } finally { Pop-Location }
+      - name: Build native C++/WinRT WinUI 3
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          cmake -S windows/winui -B winui-build -G 'Visual Studio 17 2022' -A '${{ matrix.arch }}'
+          if($LASTEXITCODE){throw 'WinUI configuration failed'}
+          cmake --build winui-build --config Release
+          if($LASTEXITCODE){throw 'WinUI C++ build failed'}
+          if(!(Test-Path winui-build/Release/Observatory-WinUI.exe)){throw 'Executable missing'}
+      - name: Stage candidate and checksums (no publication)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Path review-output | Out-Null
+          Copy-Item winui-build/Release/* review-output -Recurse -Force
+          Get-ChildItem review-output -Filter 'WebView2Loader.dll' -Recurse | Remove-Item -Force
+          Get-ChildItem review-output -File -Recurse | ForEach-Object {
+            $relative=$_.FullName.Substring((Resolve-Path review-output).Path.Length+1)
+            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $relative"
+          } | Set-Content review-output/SHA256SUMS.txt
+          Copy-Item windows/winui/README.md review-output/REVIEW-ONLY.md
+      - name: Install Microsoft runtime and run explicit x64 fixture smoke only
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $runtime = Join-Path $env:RUNNER_TEMP 'WindowsAppRuntimeInstall-2.7.2-x64.exe'
+          Invoke-WebRequest -Uri 'https://aka.ms/windowsappsdk/2.7/2.7.2/windowsappruntimeinstall-x64.exe' -OutFile $runtime
+          $sig = Get-AuthenticodeSignature $runtime
+          if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation'){throw 'Runtime installer signature verification failed'}
+          $install=Start-Process $runtime -ArgumentList '--quiet' -Wait -PassThru
+          if($install.ExitCode -ne 0){throw "Runtime installation failed: $($install.ExitCode)"}
+          $path=Join-Path (Resolve-Path review-output).Path 'WINUI-FIXTURE-SMOKE.txt'
+          $p=Start-Process (Resolve-Path review-output/Observatory-WinUI.exe) -ArgumentList ('--ui-smoke "'+$path+'"') -PassThru
+          if(!$p.WaitForExit(30000)){Stop-Process -Id $p.Id -Force;throw 'WinUI fixture smoke timed out'}
+          if($p.ExitCode -ne 0 -or !(Test-Path $path) -or ((Get-Content $path -Raw)-notmatch '^PASS')){throw 'WinUI fixture smoke failed'}
+          Get-Content $path
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: observatory-winui-review-${{ matrix.arch }}-${{ github.sha }}
+          path: review-output/*
+          if-no-files-found: warn
+          retention-days: 14

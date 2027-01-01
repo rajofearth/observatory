@@ -1,0 +1,315 @@
+// Native WinUI 3 presentation. Layout and controls are built from official
+// WinUI APIs, not painted Win32, embedded web content or a replicated old UI.
+// Inspired by Microsoft's MIT programmatic C++/WinRT sample; attribution in README.
+#include <winsock2.h>
+#include <windows.h>
+#include <shellapi.h>
+#include <shobjidl.h>
+#include <microsoft.ui.xaml.window.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.UI.Core.h>
+#include <winrt/Windows.UI.Text.h>
+#include <winrt/Windows.UI.Xaml.Interop.h>
+#include <winrt/Microsoft.UI.Xaml.h>
+#include <winrt/Microsoft.UI.Xaml.Controls.h>
+#include <winrt/Microsoft.UI.Xaml.Controls.Primitives.h>
+#include <winrt/Microsoft.UI.Xaml.Markup.h>
+#include <winrt/Microsoft.UI.Xaml.Media.h>
+#include <winrt/Microsoft.UI.Dispatching.h>
+#include <winrt/Microsoft.Windows.AppNotifications.h>
+#include <winrt/Microsoft.Windows.AppNotifications.Builder.h>
+#include <WindowsAppSDK-VersionInfo.h>
+#include <chrono>
+#include <ctime>
+#include <iterator>
+#include <map>
+#include <unordered_map>
+#include <memory>
+#include <thread>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <algorithm>
+#include "nearby_session.hpp"
+#include "../data-provider/dashboard_windows.hpp"
+extern "C" {HRESULT __stdcall MddBootstrapInitialize2(UINT32,PCWSTR,PACKAGE_VERSION,UINT32) noexcept;void __stdcall MddBootstrapShutdown() noexcept;}
+using namespace winrt;
+using namespace Microsoft::UI::Xaml;
+using namespace Microsoft::UI::Xaml::Controls;
+using namespace Microsoft::UI::Dispatching;
+using winrt::Windows::Foundation::IInspectable;
+namespace {
+hstring hs(const std::wstring& s){return hstring(s);}
+hstring hs(const std::string& s){return to_hstring(s);}
+TextBlock label(const hstring& text,double size=14,bool bold=false,bool quiet=false){
+ TextBlock t;t.Text(text);t.FontSize(size);t.TextWrapping(TextWrapping::Wrap);
+ if(bold)t.FontWeight(Windows::UI::Text::FontWeight{600});if(quiet)t.Opacity(.72);return t;
+}
+void text(TextBlock const& t,const hstring& s){if(t.Text()!=s)t.Text(s);}
+void visible(UIElement const& t,bool show){auto v=show?Visibility::Visible:Visibility::Collapsed;if(t.Visibility()!=v)t.Visibility(v);}
+void enable(Control const& c,bool on){if(c.IsEnabled()!=on)c.IsEnabled(on);}
+Button action(hstring caption,bool primary=false){
+ Button b;b.Content(box_value(caption));b.MinHeight(36);
+ if(primary){try{auto style=Application::Current().Resources().Lookup(box_value(L"AccentButtonStyle"));if(style)b.Style(style.as<Style>());}catch(...){}}
+ return b;
+}
+StackPanel pagePanel(){StackPanel p;p.Spacing(16);p.Padding(Thickness{30,24,30,28});p.MaxWidth(1100);p.HorizontalAlignment(HorizontalAlignment::Stretch);return p;}
+ScrollViewer scroll(StackPanel const& panel){ScrollViewer sc;sc.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);sc.HorizontalScrollBarVisibility(ScrollBarVisibility::Disabled);sc.Content(panel);return sc;}
+StackPanel horizontal(double spacing=12){StackPanel p;p.Orientation(Orientation::Horizontal);p.Spacing(spacing);return p;}
+std::wstring bytes(uint64_t n){const wchar_t* unit[]={L"B",L"KiB",L"MiB",L"GiB"};double d=double(n);unsigned i=0;while(d>=1024&&i<3){d/=1024;++i;}std::wostringstream s;s<<std::fixed<<std::setprecision(i?1:0)<<d<<L" "<<unit[i];return s.str();}
+std::wstring duration(int64_t ms){auto min=ms/60000;if(min==0&&ms>0)return L"<1 min";return std::to_wstring(min/60)+L"h "+std::to_wstring(min%60)+L"m";}
+std::wstring localDay(){auto t=std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()+std::chrono::seconds(19800));tm value{};gmtime_s(&value,&t);wchar_t b[16]{};wcsftime(b,16,L"%Y-%m-%d",&value);return b;}
+int64_t nowMs(){return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();}
+std::wstring clockText(int64_t ms){std::time_t t=ms/1000+19800;tm value{};gmtime_s(&value,&t);wchar_t b[12]{};wcsftime(b,12,L"%H:%M",&value);return b;}
+struct ComPick{IFileOpenDialog* dialog=nullptr;IShellItemArray* items=nullptr;~ComPick(){if(items)items->Release();if(dialog)dialog->Release();}};
+std::vector<std::filesystem::path> pickFiles(HWND owner,bool folder=false){
+ ComPick p;check_hresult(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&p.dialog)));
+ DWORD options=0;check_hresult(p.dialog->GetOptions(&options));check_hresult(p.dialog->SetOptions(options|FOS_FORCEFILESYSTEM|FOS_NOCHANGEDIR|(folder?FOS_PICKFOLDERS:(FOS_FILEMUSTEXIST|FOS_ALLOWMULTISELECT))));
+ p.dialog->SetTitle(folder?L"Choose collector journal folder":L"Choose files to share");
+ auto hr=p.dialog->Show(owner);if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return {};check_hresult(hr);check_hresult(p.dialog->GetResults(&p.items));
+ DWORD n=0;check_hresult(p.items->GetCount(&n));if(n>16)throw hresult_error(E_INVALIDARG,L"Choose at most 16 files.");
+ std::vector<std::filesystem::path> out;for(DWORD i=0;i<n;i++){com_ptr<IShellItem> item;check_hresult(p.items->GetItemAt(i,item.put()));PWSTR raw=nullptr;check_hresult(item->GetDisplayName(SIGDN_FILESYSPATH,&raw));out.emplace_back(raw);CoTaskMemFree(raw);}return out;
+}
+struct StableList {
+ ListView view{nullptr};Windows::Foundation::Collections::IObservableVector<IInspectable> rows{nullptr};
+ std::vector<std::wstring> values;
+ void init(){view=ListView();rows=single_threaded_observable_vector<IInspectable>();view.ItemsSource(rows);view.SelectionMode(ListViewSelectionMode::None);}
+ // No Clear() or ItemSource replacement; only changed positions are touched.
+ void apply(const std::vector<std::wstring>& next){
+  if(next==values)return;size_t common=std::min(next.size(),values.size());
+  for(size_t i=0;i<common;i++)if(next[i]!=values[i])rows.SetAt(uint32_t(i),box_value(hs(next[i])));
+  while(rows.Size()>next.size())rows.RemoveAtEnd();
+  for(size_t i=common;i<next.size();i++)rows.Append(box_value(hs(next[i])));
+  values=next;
+ }
+};
+struct Route {const wchar_t* name;Symbol icon;};
+constexpr Route routes[]={{L"Your day",Symbol::Home},{L"Timeline",Symbol::Clock},{L"Apps",Symbol::AllApps},{L"Device health",Symbol::View},{L"Movement",Symbol::Map},{L"Devices",Symbol::Contact},{L"Journal",Symbol::Audio},{L"Media and files",Symbol::Pictures},{L"Transfers",Symbol::Share},{L"Privacy and access",Symbol::Setting},{L"Paired stats",Symbol::Library},{L"Share PC day",Symbol::Document},{L"Nearby share",Symbol::Send}};
+}
+struct App : ApplicationT<App,Microsoft::UI::Xaml::Markup::IXamlMetadataProvider> {
+ using IXamlType=Microsoft::UI::Xaml::Markup::IXamlType;
+ IXamlType GetXamlType(Windows::UI::Xaml::Interop::TypeName const&){return nullptr;}
+ IXamlType GetXamlType(hstring const&){return nullptr;}
+ com_array<Microsoft::UI::Xaml::Markup::XmlnsDefinition> GetXmlnsDefinitions(){return {};}
+ Window window{nullptr};NavigationView nav{nullptr};DispatcherQueueTimer timer{nullptr},dashboardTimer{nullptr};
+ std::vector<ScrollViewer> pages;std::vector<NavigationViewItem> navItems;
+ std::vector<TextBlock> status;
+ TextBlock todayHeader{nullptr},usedText{nullptr},coverageText{nullptr},phoneText{nullptr},cpuText{nullptr},batteryText{nullptr},memoryText{nullptr};
+ StableList timeline,apps,appDetails,health,devices,movement,paired,queue;
+ ComboBox phonePicker{nullptr};size_t currentRoute=SIZE_MAX;uint64_t generation=0,lastRevision=0;
+ std::vector<obsstats::Meta> phoneMeta;bool selectingPhone=false;
+ TextBox date{nullptr};TextBlock scopeText{nullptr};Button refreshButton{nullptr};
+ std::wstring selectedDate=localDay(),scopeOverride;bool fixture=false,smoke=false,loading=false;
+ std::wstring smokePath;
+ std::shared_ptr<obswinui::NearbySession> nearby;std::shared_ptr<const obswinui::NearbySnapshot> lastNearby;
+ ToggleSwitch nearbySwitch{nullptr},pauseSwitch{nullptr};Button chooseButton{nullptr},moreButton{nullptr},pauseButton{nullptr};
+ StackPanel peerRows{nullptr},nearbyFilesPanel{nullptr},transferPanel{nullptr};
+ TextBlock nearbyStatus{nullptr},filesHeading{nullptr},peerHeading{nullptr},peerEmpty{nullptr},transferTitle{nullptr},transferDetail{nullptr},totalLabel{nullptr};
+ ProgressBar fileBar{nullptr},totalBar{nullptr};InfoBar receipt{nullptr};StableList files;
+ MenuFlyout moreFlyout{nullptr};MenuFlyoutSubItem trustedMenu{nullptr};MenuFlyoutItem pauseMenu{nullptr};
+ std::map<std::string,Button> peerButtons;std::vector<obswinui::NearbyPeer> displayedPeers;
+ std::vector<obswinui::NearbyTrusted> displayedTrusted;std::string activePrompt;uint64_t lastReceipt=0;bool notificationsRegistered=false;
+ bool updatingNearby=false,nearbyStarted=false;
+std::shared_ptr<obsdash::DashboardProvider> provider;
+ HWND owner(){auto native=window.as<::IWindowNative>();HWND h{};check_hresult(native->get_WindowHandle(&h));return h;}
+ void parseArgs(){
+  int count=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&count);if(!argv)return;
+  for(int i=1;i<count;i++){std::wstring arg=argv[i];if(arg==L"--fixture")fixture=true;else if(arg==L"--ui-smoke"&&i+1<count){fixture=true;smoke=true;smokePath=argv[++i];}else if(arg==L"--collector-scope"&&i+1<count)scopeOverride=argv[++i];else if(arg==L"--date"&&i+1<count)selectedDate=argv[++i];}
+  LocalFree(argv);
+ }
+ void routeTo(size_t i){if(i>=pages.size()||currentRoute==i)return;currentRoute=i;nav.Content(pages[i]);if(nav.SelectedItem()!=navItems[i])nav.SelectedItem(navItems[i]);if(i==12&&!nearbyStarted&&!fixture){nearbyStarted=true;/* User opts in via native toggle; controller outlives this page. */}}
+ StackPanel newPage(size_t i,hstring initial=L""){
+  auto p=pagePanel();p.Children().Append(label(routes[i].name,28,true));
+  auto st=label(initial,14,false,true);p.Children().Append(st);status.push_back(st);pages.push_back(scroll(p));return p;
+ }
+ void buildOverview(){
+  auto p=newPage(0,L"Reading local sources…");
+  auto commands=horizontal();date=TextBox();date.Header(box_value(L"Date (YYYY-MM-DD)"));date.Text(hs(selectedDate));date.Width(166);commands.Children().Append(date);
+  refreshButton=action(L"Refresh");refreshButton.VerticalAlignment(VerticalAlignment::Bottom);refreshButton.Click([this](auto&&,auto&&){selectedDate=date.Text().c_str();refresh();});commands.Children().Append(refreshButton);
+  auto scopeButton=action(L"Choose source");scopeButton.VerticalAlignment(VerticalAlignment::Bottom);scopeButton.Click([this](auto&&,auto&&){try{auto paths=pickFiles(owner(),true);if(!paths.empty()){scopeOverride=paths[0].wstring();resetProvider();refresh();}}catch(...){text(status[0],L"Could not choose the journal folder.");}});commands.Children().Append(scopeButton);p.Children().Append(commands);
+  scopeText=label(L"",12,false,true);p.Children().Append(scopeText);
+  auto metrics=horizontal(28);
+  auto metric=[&](hstring name,TextBlock& value){StackPanel col;col.Spacing(6);col.MinWidth(125);col.Children().Append(label(name,13,false,true));value=label(L"—",28,true);col.Children().Append(value);metrics.Children().Append(col);};
+  metric(L"PC active time",usedText);metric(L"Observed coverage",coverageText);metric(L"Phone screen time",phoneText);p.Children().Append(metrics);
+  p.Children().Append(label(L"Top applications",20,true));p.Children().Append(apps.view);
+ }
+ void buildRoutes(){
+  auto p=newPage(1,L"No verified intervals for the selected date.");p.Children().Append(timeline.view);
+  p=newPage(2,L"Application activity uses recorded foreground intervals.");p.Children().Append(appDetails.view);
+  p=newPage(3,L"No verified hardware samples.");auto row=horizontal(28);
+  auto metric=[&](hstring name,TextBlock& value){StackPanel col;col.Spacing(6);col.MinWidth(105);col.Children().Append(label(name,13,false,true));value=label(L"—",26,true);col.Children().Append(value);row.Children().Append(col);};
+  metric(L"CPU",cpuText);metric(L"Battery",batteryText);metric(L"Memory",memoryText);p.Children().Append(row);p.Children().Append(health.view);
+  p=newPage(4,L"Movement is unavailable until a verified phone report is present.");p.Children().Append(movement.view);
+  p=newPage(5,L"Device enrollment and verified source availability.");p.Children().Append(devices.view);
+  p=newPage(6,L"Audio journal source is unavailable. The existing verified journal reader will be integrated in the next migration slice.");
+  p=newPage(7,L"No verified media scope. Media browsing and download require an explicitly granted device.");
+  p=newPage(8,L"Use Nearby share to transfer individual files. Paired remote transfer queue is not yet migrated.");auto b=action(L"Open Nearby share",true);b.Click([this](auto&&,auto&&){routeTo(12);});p.Children().Append(b);p.Children().Append(queue.view);
+  p=newPage(9,L"Local history is read-only. Paired reports must be authenticated; unavailable sources never become synthetic data.");auto access=action(L"Choose local journal folder");access.Click([this](auto&&,auto&&){try{auto paths=pickFiles(owner(),true);if(!paths.empty()){scopeOverride=paths[0].wstring();resetProvider();refresh();}}catch(...){text(status[9],L"Could not choose the folder.");}});p.Children().Append(access);
+  p=newPage(10,L"No verified paired report.");phonePicker=ComboBox();phonePicker.Header(box_value(L"Phone source"));phonePicker.PlaceholderText(L"Choose a verified phone source");phonePicker.SelectionChanged([this](auto&&,auto&&){if(selectingPhone||!provider)return;int i=phonePicker.SelectedIndex();if(i>=0&&size_t(i)<phoneMeta.size()){auto m=phoneMeta[size_t(i)];provider->selectPhoneSource(m.device,m.source);refresh();}});p.Children().Append(phonePicker);p.Children().Append(paired.view);
+  p=newPage(11,L"Sharing a PC day requires verified enrollment and explicit approval. Not migrated in this review build.");
+  buildNearby();
+ }
+ void buildNearby(){
+  auto p=newPage(12,L"Nearby is off.");nearbyStatus=status[12];
+  nearbySwitch=ToggleSwitch();nearbySwitch.Header(box_value(L"Nearby share"));nearbySwitch.OnContent(box_value(L"On"));nearbySwitch.OffContent(box_value(L"Off"));nearbySwitch.Toggled([this](auto&&,auto&&){if(updatingNearby||fixture)return;try{nearby->setEnabled(nearbySwitch.IsOn());}catch(...){text(nearbyStatus,L"Nearby could not be enabled.");}});p.Children().Append(nearbySwitch);
+  auto commands=horizontal();chooseButton=action(L"Choose files",true);chooseButton.Click([this](auto&&,auto&&){chooseNearby();});commands.Children().Append(chooseButton);
+  moreButton=action(L"More");moreFlyout=MenuFlyout();auto saved=MenuFlyoutItem();saved.Text(L"Open saved files");saved.Click([this](auto&&,auto&&){if(!fixture)nearby->openSavedFolder();});moreFlyout.Items().Append(saved);
+  trustedMenu=MenuFlyoutSubItem();trustedMenu.Text(L"Trusted devices");moreFlyout.Items().Append(trustedMenu);
+  pauseMenu=MenuFlyoutItem();pauseMenu.Text(L"Pause receiving");pauseMenu.Click([this](auto&&,auto&&){if(!fixture){auto s=nearby->snapshot();nearby->setPaused(!s.paused);nearbyTick();}});moreFlyout.Items().Append(pauseMenu);moreButton.Flyout(moreFlyout);commands.Children().Append(moreButton);p.Children().Append(commands);
+  nearbyFilesPanel=StackPanel();nearbyFilesPanel.Spacing(6);filesHeading=label(L"Files",18,true);nearbyFilesPanel.Children().Append(filesHeading);nearbyFilesPanel.Children().Append(files.view);p.Children().Append(nearbyFilesPanel);
+  peerHeading=label(L"Nearby devices",18,true);p.Children().Append(peerHeading);peerRows=StackPanel();peerRows.Spacing(8);p.Children().Append(peerRows);
+  peerEmpty=label(L"Open Nearby share on another device.",14,false,true);p.Children().Append(peerEmpty);
+  transferPanel=StackPanel();transferPanel.Spacing(10);
+  transferTitle=label(L"",20,true);transferPanel.Children().Append(transferTitle);transferDetail=label(L"",14,false,true);transferPanel.Children().Append(transferDetail);
+  fileBar=ProgressBar();fileBar.Minimum(0);fileBar.Maximum(100);transferPanel.Children().Append(fileBar);totalLabel=label(L"Overall progress",13,false,true);transferPanel.Children().Append(totalLabel);
+  totalBar=ProgressBar();totalBar.Minimum(0);totalBar.Maximum(100);transferPanel.Children().Append(totalBar);
+  pauseButton=action(L"Pause transfer");pauseButton.Click([this](auto&&,auto&&){if(!fixture)nearby->pauseTransfer();});transferPanel.Children().Append(pauseButton);p.Children().Append(transferPanel);
+  receipt=InfoBar();receipt.Severity(InfoBarSeverity::Success);receipt.IsClosable(true);receipt.IsOpen(false);p.Children().Append(receipt);
+  applyNearby(obswinui::NearbySnapshot{});
+ }
+ void chooseNearby(std::string select={}){
+  if(fixture)return;try{auto selected=pickFiles(owner());if(selected.empty())return;nearby->choose(std::move(selected));if(!select.empty())nearby->send(select);nearbyTick();}
+  catch(hresult_error const& e){text(nearbyStatus,e.message());}catch(...){text(nearbyStatus,L"Could not choose files.");}
+ }
+ void syncPeers(const std::vector<obswinui::NearbyPeer>& next){
+  if(next==displayedPeers)return;
+  for(auto it=peerButtons.begin();it!=peerButtons.end();){if(std::none_of(next.begin(),next.end(),[&](auto& p){return p.id==it->first;})){
+    uint32_t index=0;if(peerRows.Children().IndexOf(it->second,index))peerRows.Children().RemoveAt(index);it=peerButtons.erase(it);
+   }else ++it;}
+  for(auto& p:next){auto i=peerButtons.find(p.id);auto caption=hs(p.name+(p.trusted?L"   ·   Trusted":L"   ·   Verify when sharing"));
+   if(i==peerButtons.end()){auto button=action(caption);button.HorizontalAlignment(HorizontalAlignment::Stretch);auto id=p.id;button.Click([this,id](auto&&,auto&&){if(fixture)return;auto snap=nearby->snapshot();if(snap.files.empty())chooseNearby(id);else{nearby->send(id);nearbyTick();}});peerRows.Children().Append(button);peerButtons.emplace(id,button);}
+   else if(unbox_value<hstring>(i->second.Content())!=caption)i->second.Content(box_value(caption));
+  }
+  displayedPeers=next;
+ }
+ void syncTrusted(const std::vector<obswinui::NearbyTrusted>& next){
+  bool same=next.size()==displayedTrusted.size();if(same)for(size_t i=0;i<next.size();i++)same=same&&next[i].id==displayedTrusted[i].id&&next[i].name==displayedTrusted[i].name;if(same)return;
+  trustedMenu.Items().Clear();for(auto& t:next){auto item=MenuFlyoutItem();item.Text(hs(L"Forget "+t.name));auto id=t.id;auto name=t.name;item.Click([this,id,name](auto&&,auto&&){confirmForget(id,name);});trustedMenu.Items().Append(item);}trustedMenu.IsEnabled(!next.empty());displayedTrusted=next;
+ }
+ fire_and_forget confirmForget(std::string id,std::wstring name){auto lifetime=get_strong();ContentDialog d;d.XamlRoot(nav.XamlRoot());d.Title(box_value(hs(L"Forget "+name+L"?")));d.Content(box_value(L"Saved files are kept. New sharing will require verification."));d.PrimaryButtonText(L"Forget device");d.CloseButtonText(L"Cancel");if((co_await d.ShowAsync())==ContentDialogResult::Primary&&!fixture&&nearby)nearby->forget(id);}
+ fire_and_forget showPair(obswinui::NearbyPrompt prompt){
+  auto lifetime=get_strong();activePrompt=prompt.token;ContentDialog d;d.XamlRoot(nav.XamlRoot());d.Title(box_value(hs(L"Verify "+prompt.name)));
+  StackPanel details;details.Spacing(12);details.Children().Append(label(L"Compare these six digits on both devices."));details.Children().Append(label(hs(prompt.code),30,true));details.Children().Append(label(L"Confirm only if they match. Trusted incoming files save automatically.",14,false,true));
+  d.Content(details);d.PrimaryButtonText(L"Codes match");d.CloseButtonText(L"Cancel");bool yes=false;try{yes=co_await d.ShowAsync()==ContentDialogResult::Primary;}catch(...){}
+  if(!fixture&&nearby)nearby->confirm(prompt.token,yes);activePrompt.clear();
+ }
+ void applyNearby(const obswinui::NearbySnapshot& s){
+  using P=obswinui::NearbyPhase;updatingNearby=true;if(nearbySwitch.IsOn()!=s.enabled)nearbySwitch.IsOn(s.enabled);updatingNearby=false;
+  text(nearbyStatus,hs(s.status.empty()?(s.enabled?L"Looking for nearby devices…":L"Nearby is off."):s.status));
+  enable(chooseButton,s.available&&!s.busy);for(auto& i:peerButtons)enable(i.second,s.available&&!s.busy);syncPeers(s.peers);for(auto& i:peerButtons)enable(i.second,s.available&&!s.busy);
+  files.apply(s.files);visible(nearbyFilesPanel,!s.files.empty());visible(peerHeading,!s.peers.empty());visible(peerRows,!s.peers.empty());visible(peerEmpty,s.enabled&&s.available&&s.peers.empty());
+  syncTrusted(s.trusted);enable(trustedMenu,!s.trusted.empty());enable(moreButton,s.enabled);hstring pauseText=s.paused?L"Resume receiving":L"Pause receiving";if(pauseMenu.Text()!=pauseText)pauseMenu.Text(pauseText);
+  const bool realProgress=s.phase==P::Transfer,working=s.phase==P::Working,waiting=s.phase==P::Waiting;
+  visible(transferPanel,realProgress||((working||waiting)&&s.busy));visible(transferTitle,realProgress);visible(transferDetail,realProgress);
+  text(transferTitle,hs(s.title));text(transferDetail,hs(s.detail));visible(fileBar,realProgress&&s.fileTotal>0);visible(totalBar,realProgress&&s.totalBytes>s.fileTotal);visible(totalLabel,realProgress&&s.totalBytes>s.fileTotal);visible(pauseButton,s.busy&&(realProgress||working||waiting));
+  if(s.fileTotal){auto value=std::clamp(100.0*s.file/s.fileTotal,0.,100.);if(fileBar.Value()!=value)fileBar.Value(value);}if(s.totalBytes){auto value=std::clamp(100.0*s.total/s.totalBytes,0.,100.);if(totalBar.Value()!=value)totalBar.Value(value);}
+  if(s.phase==P::Receipt&&s.receiptId!=lastReceipt){lastReceipt=s.receiptId;receipt.Title(hs(s.title));receipt.Message(hs(s.detail));receipt.IsOpen(true);
+   if(!fixture)try{
+    using namespace Microsoft::Windows::AppNotifications;using namespace Microsoft::Windows::AppNotifications::Builder;
+    auto manager=AppNotificationManager::Default();if(!notificationsRegistered){manager.Register();notificationsRegistered=true;}
+    manager.Show(AppNotificationBuilder().AddText(L"Observatory").AddText(hs(s.title)).BuildNotification());
+   }catch(...){} // In-app signed receipt remains visible when OS notifications are unavailable.
+  }else if(s.phase==P::Working||s.phase==P::Transfer){receipt.IsOpen(false);}
+  if(s.prompt&&activePrompt.empty()&&!fixture)showPair(*s.prompt);
+ }
+ void nearbyTick(){if(fixture||!nearby)return;auto next=nearby->latest();if(next==lastNearby)return;lastNearby=next;applyNearby(*next);}
+ void resetProvider();
+ void refresh();
+ void applySnapshot(const obsdash::DashboardSnapshot&);
+ void build(){
+  nav=NavigationView();nav.PaneTitle(L"Observatory");nav.IsBackButtonVisible(NavigationViewBackButtonVisible::Collapsed);nav.IsSettingsVisible(false);nav.PaneDisplayMode(NavigationViewPaneDisplayMode::Auto);nav.OpenPaneLength(240);nav.CompactPaneLength(48);
+  for(size_t i=0;i<std::size(routes);i++){NavigationViewItem item;item.Content(box_value(routes[i].name));item.Icon(SymbolIcon(routes[i].icon));nav.MenuItems().Append(item);navItems.push_back(item);}
+  buildOverview();buildRoutes();nav.SelectionChanged([this](auto&&,NavigationViewSelectionChangedEventArgs const& args){auto selected=args.SelectedItem();for(size_t i=0;i<navItems.size();i++)if(selected==navItems[i]){routeTo(i);break;}});
+  window.Content(nav);routeTo(0);
+ }
+ void OnLaunched(LaunchActivatedEventArgs const&){
+  parseArgs();ResourceDictionary resources;resources.MergedDictionaries().Append(XamlControlsResources());Resources(resources);
+  timeline.init();apps.init();appDetails.init();health.init();devices.init();movement.init();paired.init();queue.init();files.init();window=Window();window.Title(L"Observatory");if(!fixture)nearby=std::make_shared<obswinui::NearbySession>();build();window.Activate();
+  resetProvider();refresh();
+  timer=window.DispatcherQueue().CreateTimer();timer.Interval(std::chrono::milliseconds(400));timer.Tick([this](auto&&,auto&&){nearbyTick();});timer.Start();
+  if(!fixture){dashboardTimer=window.DispatcherQueue().CreateTimer();dashboardTimer.Interval(std::chrono::seconds(15));dashboardTimer.Tick([this](auto&&,auto&&){refresh();});dashboardTimer.Start();}
+  if(smoke){auto tick=window.DispatcherQueue().CreateTimer();tick.Interval(std::chrono::milliseconds(1400));tick.IsRepeating(false);tick.Tick([this,tick](auto&&,auto&&){
+   routeTo(12);obswinui::NearbySnapshot x;x.enabled=true;x.available=true;x.peers={{"fixture-peer",L"Fixture device",true}};x.files={L"fixture.pdf"};applyNearby(x);bool stable=usedText.Text()==L"1h 0m"&&coverageText.Text()==L"1h 5m"&&peerButtons.size()==1&&fileBar.Visibility()==Visibility::Collapsed;
+   auto original=peerButtons.begin()->second;applyNearby(x);stable=stable&&peerButtons.begin()->second==original;
+   x.phase=obswinui::NearbyPhase::Transfer;x.busy=true;x.title=L"fixture.pdf";x.file=2;x.fileTotal=4;x.total=2;x.totalBytes=8;applyNearby(x);stable=stable&&fileBar.Visibility()==Visibility::Visible&&totalBar.Visibility()==Visibility::Visible;
+   x.phase=obswinui::NearbyPhase::Receipt;x.busy=false;x.receiptId=1;x.title=L"File delivered";x.detail=L"Signed receipt confirmed";applyNearby(x);stable=stable&&receipt.IsOpen()&&fileBar.Visibility()==Visibility::Collapsed;
+   std::ofstream out{std::filesystem::path(smokePath)};out<<(stable?"PASS WinUI shell and native Nearby state controls":"FAIL WinUI states")<<"\n";out.close();window.Close();
+  });tick.Start();}
+  window.Closed([this](auto&&,auto&&){if(timer)timer.Stop();if(dashboardTimer)dashboardTimer.Stop();++generation;nearby.reset();if(notificationsRegistered)try{Microsoft::Windows::AppNotifications::AppNotificationManager::Default().Unregister();}catch(...){}});
+ }
+};
+void App::resetProvider(){
+ ++generation;loading=false;lastRevision=0;
+ if(fixture){
+  // Explicit, labelled fixture only: never invoke a collector, reader, paired
+  // worker, discovery or transport in this path (including hosted smoke).
+  provider=std::make_shared<obsdash::DashboardProvider>(obsdash::Inputs{},[](const obs::Day& day){
+   obsdash::DashboardSnapshot x;x.date=day;
+   obs::Source source;source.day=day;source.spans={{day.lo+3600000,day.lo+7200000,0,"active","Fixture editor","",false},{day.lo+7200000,day.lo+7500000,0,"idle","","",false}};
+   source.samples={{day.lo+7200000,42.0,78.0,55.0,std::nullopt,std::nullopt}};
+   x.local=source;x.combined=obsstats::combine(day,x.local,"","",std::nullopt);return x;
+  });
+ }else{
+  obsdash::WindowsConfig config;config.collectorScope=scopeOverride;
+  config.readerSha256="8a03d99976c80a10645b340c61ab3051d251f192bb5c7bc39a3849f52f3a37de";
+  provider=std::shared_ptr<obsdash::DashboardProvider>(obsdash::makeWindowsProvider(std::move(config)));
+ }
+ if(scopeText)text(scopeText,fixture?L"Explicit synthetic fixture · not live data":scopeOverride.empty()?L"Local Windows collector · paired reports verified separately":L"Selected local journal · read-only");
+}
+void App::refresh(){
+ if(loading||!provider)return;
+ std::string day;try{day=to_string(hs(selectedDate));obs::indiaDay(day);}catch(...){text(status[0],L"Enter a date in YYYY-MM-DD format.");return;}
+ loading=true;enable(refreshButton,false);enable(phonePicker,false);
+ auto source=provider;auto token=generation;auto dispatcher=window.DispatcherQueue();auto weak=get_weak();
+ std::thread([source,day,token,dispatcher,weak]{
+  std::shared_ptr<const obsdash::DashboardSnapshot> snapshot;
+  try{snapshot=source->refresh(day,obsdash::nowMs());}catch(...){}
+  dispatcher.TryEnqueue([weak,token,snapshot]{
+   if(auto self=weak.get()){if(token!=self->generation)return;self->loading=false;enable(self->refreshButton,true);enable(self->phonePicker,true);
+    if(snapshot){self->applySnapshot(*snapshot);}else text(self->status[0],L"Local sources could not be verified.");
+   }
+  });
+ }).detach();
+}
+void App::applySnapshot(const obsdash::DashboardSnapshot& x){
+ if(lastRevision==x.revision)return;lastRevision=x.revision;
+ auto detail=[&](TextBlock const& t,const obsdash::SourceAvailability& a){text(t,hs(a.detail));};
+ detail(status[0],x.windowsTimeline);detail(status[1],x.windowsTimeline);detail(status[2],x.windowsTimeline);detail(status[3],x.windowsHealth);detail(status[4],x.phoneMovement);
+ detail(status[5],x.phoneSummary);detail(status[6],x.journal);detail(status[7],x.media);detail(status[8],x.transfer);detail(status[10],x.phoneSummary);
+ auto time=[](std::optional<int64_t> v){return v?hs(duration(*v)):hstring(L"—");};
+ text(usedText,x.combined.local?time(x.combined.local->use):hstring(L"—"));text(coverageText,x.combined.local?time(x.combined.local->observed):hstring(L"—"));text(phoneText,x.combined.remote?time(x.combined.remote->use):hstring(L"—"));
+ std::vector<std::wstring> spans,appRows,healthRows,deviceRows,movementRows,reportRows,queueRows;
+ for(auto& s:x.combined.spans){auto name=s.app.empty()?std::wstring(hs(s.state).c_str()):std::wstring(hs(s.app).c_str());spans.push_back(clockText(s.start)+L" – "+clockText(s.end)+L"   ·   "+(s.device?L"Phone":L"PC")+L"   ·   "+name);}
+ for(auto& a:x.combined.apps)appRows.push_back(std::wstring(hs(a.app).c_str())+L"   ·   "+(a.slot?L"Phone":L"PC")+L"   ·   "+duration(a.usedMs));
+ timeline.apply(spans);appDetails.apply(appRows);if(appRows.size()>5)appRows.resize(5);apps.apply(appRows);
+ auto pct=[](std::optional<double> n){return n?std::wstring(std::to_wstring(int(*n+.5))+L"%"):std::wstring(L"—");};
+ std::optional<double> cpu,battery,memory;
+ if(x.liveHealth){cpu=x.liveHealth->cpuPercent;battery=x.liveHealth->batteryPercent;memory=x.liveHealth->memoryPercent;healthRows.push_back(L"Live system sample · "+clockText(x.liveHealth->atMs));}
+ if(x.local&&!x.local->samples.empty()){auto& h=x.local->samples.back();if(!x.liveHealth){cpu=h.cpu;battery=h.battery;memory=h.memory;}
+  healthRows.push_back(L"Latest recorded PC sample · "+clockText(h.at));
+  healthRows.push_back(L"CPU "+pct(h.cpu)+L" · Battery "+pct(h.battery)+L" · Memory "+pct(h.memory));}
+ text(cpuText,hs(pct(cpu)));text(batteryText,hs(pct(battery)));text(memoryText,hs(pct(memory)));
+ deviceRows.push_back(L"Windows PC · "+std::wstring(hs(x.windowsTimeline.detail).c_str()));
+ if(x.pairing)for(auto& p:x.pairing->peers)deviceRows.push_back(std::wstring(hs(p.label).c_str())+(p.revoked?L" · Revoked":L" · Enrolled"));
+ if(x.combined.remoteDetails){auto& r=*x.combined.remoteDetails;
+  if(r.movement){if(r.movement->steps)movementRows.push_back(std::to_wstring(*r.movement->steps)+L" steps");if(r.movement->distanceM)movementRows.push_back(std::to_wstring(*r.movement->distanceM)+L" m recorded distance");}
+  if(r.health){auto& h=*r.health;if(h.batteryPercent)healthRows.push_back(L"Phone battery "+std::to_wstring(*h.batteryPercent)+L"% · signed sample");}
+ }
+ for(auto& m:x.phoneSources)reportRows.push_back(std::wstring(hs(m.label).c_str())+L" · "+std::wstring(hs(m.day).c_str())+L" · revision "+std::to_wstring(m.revision));
+ for(auto& q:x.outgoing)queueRows.push_back(std::wstring(hs(q.kind).c_str())+L" · "+bytes(q.bytes)+L" · "+(q.receipt?L"Delivered · signed receipt":std::wstring(hs(q.state).c_str())));
+ health.apply(healthRows);devices.apply(deviceRows);movement.apply(movementRows);paired.apply(reportRows);queue.apply(queueRows);
+ bool same=phoneMeta.size()==x.phoneSources.size();if(same)for(size_t i=0;i<phoneMeta.size();i++)same=same&&obsdash::same(phoneMeta[i],x.phoneSources[i]);
+ if(!same){selectingPhone=true;phoneMeta=x.phoneSources;phonePicker.Items().Clear();int32_t selected=-1;for(size_t i=0;i<phoneMeta.size();i++){auto&m=phoneMeta[i];phonePicker.Items().Append(box_value(hs(m.label+" · "+m.day)));if(x.remote&&x.remote->base.device==m.device&&x.remote->base.source==m.source)selected=int32_t(i);}phonePicker.SelectedIndex(selected);selectingPhone=false;}
+ visible(phonePicker,!phoneMeta.empty());
+}
+int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
+ try{
+  init_apartment(apartment_type::single_threaded);
+  PACKAGE_VERSION version{};version.Version=WINDOWSAPPSDK_RUNTIME_VERSION_UINT64;
+  auto hr=MddBootstrapInitialize2(WINDOWSAPPSDK_RELEASE_MAJORMINOR,WINDOWSAPPSDK_RELEASE_VERSION_TAG_W,version,0x0010);
+  if(FAILED(hr))return static_cast<int>(hr);
+  Application::Start([](auto&&){make<App>();});MddBootstrapShutdown();
+  return 0;
+ }catch(hresult_error const& ex){return static_cast<int>(ex.code());}catch(...){return 1;}
+}

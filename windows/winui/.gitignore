@@ -1,0 +1,4 @@
+.winapp/
+.winapp-tools/
+build/
+*.pfx
