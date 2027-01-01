@@ -23,7 +23,7 @@ struct NearbyAgent::Impl {
  std::thread worker;std::shared_ptr<WindowsSocketClient> connection;
  std::unique_ptr<Crypto> crypto;std::unique_ptr<WindowsNearbyStorage> storage;std::unique_ptr<PairBroker> broker;
  std::unique_ptr<FileServer> server;std::unique_ptr<WindowsSocketServer> listener;std::unique_ptr<WindowsLan> lan;
- LocalLink link{},tailLink{};Presence presence,tailPresence;std::unique_ptr<WindowsSocketServer> tailListener;std::vector<Discovered> tailDevices;std::mutex routeLock;Replay routeReplay;J localRouteHint=J::obj({});std::set<uint32_t> confirmedAddresses;std::map<string,int64_t> routeRefresh;int64_t nextTailCheck=0;std::atomic<uint64_t> publication{0};size_t cursor=0;int64_t nextNetwork=0,lastLink=0;
+ LocalLink link{},tailLink{};Presence presence,tailPresence;std::unique_ptr<WindowsSocketServer> tailListener;std::vector<Discovered> tailDevices;std::mutex routeLock;Replay routeReplay;J localRouteHint=J::obj({});std::set<uint32_t> confirmedAddresses;std::map<string,int64_t> routeRefresh;int64_t nextTailCheck=0;std::atomic<uint64_t> publication{0};size_t cursor=0;int64_t nextNetwork=0,lastLink=0,lastOfflinePublish=0;
  OutboundMeter outboundMeter;std::mutex sendLock;std::set<string> pausedIds;std::atomic<uint64_t> preparationGeneration{0};std::atomic<bool> ready{false};std::atomic<int64_t> pairLeaseUntil{0};std::vector<string> lastBatch;string lastBatchPeer;
  std::optional<Pair> pending;std::optional<Discovered> pendingDevice;std::vector<std::filesystem::path> pendingFiles;
  int64_t pairingUntil=0;bool localAccepted=false;std::set<string> revoked;
@@ -88,11 +88,19 @@ struct NearbyAgent::Impl {
   }c->stop();}
   catch(...){state(d).failure(d.id,ep,ms());if(lan&&!d.tailnet)lan->invalidateEndpoint(d);if(receiving)update([&](auto&v){v.transfer.phase=paused?"Receiving paused":"Interrupted";v.transfer.rate=0;v.transfer.eta.reset();});status(paused?"Receiving paused":"Connection interrupted; retrying");}
  }
+ void publishOffline(const string& reason){
+  status(reason);auto now=ms();if(lastOfflinePublish&&now-lastOfflinePublish<5000)return;lastOfflinePublish=now;
+  auto rows=outgoingState();for(auto&r:rows){r.rate=0;r.eta.reset();}
+  std::vector<PeerView> peers;for(auto&p:storage->trusted())peers.push_back({p.id,p.label,"none",true,false});
+  update([&](auto&v){v.peers=peers;v.outgoing=rows;v.available=false;v.tailnetAvailable=false;
+   if(v.transfer.phase=="Receiving"||v.transfer.phase=="Preparing"){v.transfer.phase="Interrupted";v.transfer.rate=0;v.transfer.eta.reset();}
+   outboundSnapshot(v,rows);v.status=reason;});
+ }
  void tick(){
-  if(!enabled){if(lan||tailListener||broker)closeNetwork();update([](auto&v){if(v.transfer.phase=="Sending"||v.transfer.phase=="Receiving"||v.transfer.phase=="Preparing")v.transfer.phase="Interrupted";v.transfer.rate=0;v.transfer.eta.reset();});status("Sharing disabled");return;}
+  if(!enabled){if(lan||tailListener||broker)closeNetwork();update([](auto&v){if(v.transfer.phase=="Sending"||v.transfer.phase=="Receiving"||v.transfer.phase=="Preparing")v.transfer.phase="Interrupted";v.transfer.rate=0;v.transfer.eta.reset();});publishOffline("Sharing disabled");return;}
   ensureEngine();auto pins=storage->trusted();refreshTail(pins);
   if(ms()>=lastLink+5000||!lan){lastLink=ms();if(lan||ms()>=nextNetwork)try{auto n=selectLocalLink();if(!lan||!sameLink(n,link)){closeLan();startNetwork();}}catch(...){closeLan();nextNetwork=ms()+5000;}}
-  if(!lan&&!tailListener){status("No Wi-Fi or configured Tailscale route");return;}
+  if(!lan&&!tailListener){publishOffline("No Wi-Fi or configured Tailscale route");return;}lastOfflinePublish=0;
   try{pairTick();}catch(...){status("Verification waiting or interrupted");}
   auto ds=lan?lan->peers():std::vector<Discovered>{};std::set<string> trusted;for(auto&p:pins)trusted.insert(p.id);presence.retain(trusted);tailPresence.retain(trusted);for(auto it=routeRefresh.begin();it!=routeRefresh.end();)if(!trusted.count(it->first))it=routeRefresh.erase(it);else ++it;
   auto candidates=ds;for(auto& d:tailDevices){bool lanOnline=false;for(auto& l:ds)if(l.id==d.id&&online(l))lanOnline=true;if(!lanOnline)candidates.push_back(d);}
