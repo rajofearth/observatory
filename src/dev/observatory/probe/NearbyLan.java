@@ -39,14 +39,14 @@ final class NearbyLan implements AutoCloseable {
         this.identity=identity;changed=cb;Context app=c.getApplicationContext();nsd=(NsdManager)app.getSystemService(Context.NSD_SERVICE);if(nsd==null)throw new java.io.IOException("DNS-SD unavailable");
         ConnectivityManager cm=(ConnectivityManager)app.getSystemService(Context.CONNECTIVITY_SERVICE);Network network=cm.getActiveNetwork();NetworkCapabilities nc=network==null?null:cm.getNetworkCapabilities(network);LinkProperties lp=network==null?null:cm.getLinkProperties(network);
         if(nc==null||lp==null||(!nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)&&!nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)))throw new java.io.IOException("Connect to Wi-Fi");
-        InetAddress address=null;int bits=0;for(LinkAddress a:lp.getLinkAddresses())if(a.getAddress() instanceof Inet4Address&&NearbySocket.local(a.getAddress(),false)&&a.getPrefixLength()>=1&&a.getPrefixLength()<=30){address=a.getAddress();bits=a.getPrefixLength();break;}if(address==null)throw new java.io.IOException("Local IPv4 unavailable");localAddress=address;prefix=bits;ownService="Observatory-"+identity.peer.id.substring(0,8);
+        InetAddress address=null;int bits=0;for(LinkAddress a:lp.getLinkAddresses())if(a.getAddress() instanceof Inet4Address&&NearbySocket.local(a.getAddress(),false)&&a.getPrefixLength()>=1&&a.getPrefixLength()<=30){address=a.getAddress();bits=a.getPrefixLength();break;}if(address==null)throw new java.io.IOException("Local IPv4 unavailable");localAddress=address;prefix=bits;ownService=NearbyResolveQueue.sessionName(identity.peer.id,RelayCrypto.hex(RelayCrypto.random(4)));
         server=new NearbySocket.Server(address,false,handler);
         try{NsdServiceInfo info=new NsdServiceInfo();info.setServiceType(TYPE);info.setServiceName(ownService);info.setPort(server.port());info.setAttribute("v","1");info.setAttribute("id",identity.peer.id);info.setAttribute("label",identity.peer.name);nsd.registerService(info,NsdManager.PROTOCOL_DNS_SD,registration);nsd.discoverServices(TYPE,NsdManager.PROTOCOL_DNS_SD,discovery);}catch(Exception e){close();throw e;}
     }
     private static String attr(NsdServiceInfo info,String key){byte[] b=info.getAttributes().get(key);return b==null?"":new String(b,StandardCharsets.UTF_8);}
     private void setStatus(String s){synchronized(this){if(closed)return;status=s;}changed.changed();}
     synchronized String status(){return status;}
-    synchronized List<Device> devices(){return new ArrayList<>(devices.values());}
+    synchronized List<Device> devices(){LinkedHashMap<String,Device> latest=new LinkedHashMap<>();for(Device d:devices.values())latest.put(d.id,d);return new ArrayList<>(latest.values());}
     private synchronized void next(){
         retryHandler.removeCallbacks(retry);if(closed)return;
         long now=SystemClock.elapsedRealtime();NearbyResolveQueue.Entry<NsdServiceInfo> target=resolve.take(now);

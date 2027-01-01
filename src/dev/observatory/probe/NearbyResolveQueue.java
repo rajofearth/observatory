@@ -14,6 +14,8 @@ final class NearbyResolveQueue<T> {
     }
     private final LinkedHashMap<String,Entry<T>> entries=new LinkedHashMap<>();
     private Entry<T> active;
+    // Every listener has a new opaque DNS-SD name; identity stays in the signed TXT/handshake.
+    static String sessionName(String id,String epoch){if(id==null||id.length()<8||epoch==null||!epoch.matches("[0-9a-f]{8}"))throw new IllegalArgumentException("Discovery instance");return "Observatory-"+id.substring(0,8)+"-"+epoch;}
     static boolean matchesType(String type){
         if(type==null)return false;
         if(type.endsWith("."))type=type.substring(0,type.length()-1);
