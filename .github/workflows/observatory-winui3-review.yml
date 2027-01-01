@@ -21,6 +21,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $env:WINAPP_CLI_TELEMETRY_OPTOUT = '1'
           $cliZip = Join-Path $env:RUNNER_TEMP 'winappcli-0.9.0.zip'
           $cliDir = Join-Path $env:RUNNER_TEMP 'winappcli-0.9.0'
           Invoke-WebRequest -Uri 'https://github.com/microsoft/WinAppCli/releases/download/v0.9.0/winappcli-x64.zip' -OutFile $cliZip
@@ -64,10 +65,20 @@ jobs:
           $install=Start-Process $runtime -ArgumentList '--quiet' -Wait -PassThru
           if($install.ExitCode -ne 0){throw "Runtime installation failed: $($install.ExitCode)"}
           $path=Join-Path (Resolve-Path review-output).Path 'WINUI-FIXTURE-SMOKE.txt'
+          Get-AppxPackage -Name 'Microsoft.WindowsAppRuntime*' | Select-Object Name,Version,Architecture | Format-Table -AutoSize
+          Write-Host "Interactive session: $([Environment]::UserInteractive)"
+          $start=Get-Date
           $p=Start-Process (Resolve-Path review-output/Observatory-WinUI.exe) -ArgumentList ('--ui-smoke "'+$path+'"') -PassThru
-          if(!$p.WaitForExit(30000)){Stop-Process -Id $p.Id -Force;throw 'WinUI fixture smoke timed out'}
-          if($p.ExitCode -ne 0 -or !(Test-Path $path) -or ((Get-Content $path -Raw)-notmatch '^PASS')){throw 'WinUI fixture smoke failed'}
-          Get-Content $path
+          $timedOut=!$p.WaitForExit(30000)
+          if($timedOut){Stop-Process -Id $p.Id -Force}
+          $exit=if($timedOut){'TIMEOUT'}else{'0x{0:X8}' -f $p.ExitCode}
+          Write-Host "Fixture process result: $exit"
+          if(Test-Path "$path.trace"){Get-Content "$path.trace"}
+          if(Test-Path $path){Get-Content $path}
+          if($timedOut -or $p.ExitCode -ne 0 -or !(Test-Path $path) -or ((Get-Content $path -Raw)-notmatch '^PASS')){
+            Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=$start} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'Observatory-WinUI.exe' } | Select-Object -First 4 TimeCreated,Id,ProviderName,Message | Format-List
+            throw "WinUI fixture smoke failed: $exit"
+          }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

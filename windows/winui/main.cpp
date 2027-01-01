@@ -4,6 +4,9 @@
 #include <winsock2.h>
 #include <windows.h>
 #include <appmodel.h>
+#ifdef GetCurrentTime
+#undef GetCurrentTime
+#endif
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <microsoft.ui.xaml.window.h>
@@ -47,6 +50,16 @@ using namespace winrt::Microsoft::UI::Xaml::Controls;
 using namespace winrt::Microsoft::UI::Dispatching;
 using winrt::Windows::Foundation::IInspectable;
 namespace {
+std::wstring smokeTrace;
+void traceStage(const char* stage,uint32_t code=0) noexcept{
+ if(smokeTrace.empty())return;
+ try{std::ofstream out(std::filesystem::path(smokeTrace),std::ios::app);out<<stage<<" code=0x"<<std::hex<<code<<"\n";out.flush();}catch(...){}
+}
+void initSmokeTrace(){
+ int count=0;auto args=CommandLineToArgvW(GetCommandLineW(),&count);if(!args)return;
+ for(int i=1;i+1<count;i++)if(wcscmp(args[i],L"--ui-smoke")==0){smokeTrace=std::wstring(args[i+1])+L".trace";break;}
+ LocalFree(args);
+}
 hstring hs(const std::wstring& s){return hstring(s);}
 hstring hs(const std::string& s){return to_hstring(s);}
 TextBlock label(const hstring& text,double size=14,bool bold=false,bool quiet=false){
@@ -245,23 +258,25 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
  void build(){
   nav=NavigationView();nav.PaneTitle(L"Observatory");nav.IsBackButtonVisible(NavigationViewBackButtonVisible::Collapsed);nav.IsSettingsVisible(false);nav.PaneDisplayMode(NavigationViewPaneDisplayMode::Auto);nav.OpenPaneLength(240);nav.CompactPaneLength(48);
   for(size_t i=0;i<std::size(routes);i++){NavigationViewItem item;item.Content(box_value(routes[i].name));item.Icon(SymbolIcon(routes[i].icon));nav.MenuItems().Append(item);navItems.push_back(item);}
-  buildOverview();buildRoutes();nav.SelectionChanged([this](auto&&,NavigationViewSelectionChangedEventArgs const& args){auto selected=args.SelectedItem();for(size_t i=0;i<navItems.size();i++)if(selected==navItems[i]){routeTo(i);break;}});
+  buildOverview();traceStage("overview built");buildRoutes();traceStage("routes built");nav.SelectionChanged([this](auto&&,NavigationViewSelectionChangedEventArgs const& args){auto selected=args.SelectedItem();for(size_t i=0;i<navItems.size();i++)if(selected==navItems[i]){routeTo(i);break;}});
   window.Content(nav);routeTo(0);
  }
  void OnLaunched(LaunchActivatedEventArgs const&){
-  parseArgs();ResourceDictionary resources;resources.MergedDictionaries().Append(XamlControlsResources());Resources(resources);
-  timeline.init();apps.init();appDetails.init();health.init();devices.init();movement.init();paired.init();queue.init();files.init();journalDetails.init();mediaRows.init();window=Window();window.Title(L"Observatory");if(!fixture)nearby=std::make_shared<obswinui::NearbySession>();build();window.Activate();
-  resetProvider();refresh();
+  traceStage("OnLaunched");
+  parseArgs();ResourceDictionary resources;resources.MergedDictionaries().Append(XamlControlsResources());Resources(resources);traceStage("XAML resources");
+  timeline.init();apps.init();appDetails.init();health.init();devices.init();movement.init();paired.init();queue.init();files.init();journalDetails.init();mediaRows.init();window=Window();window.Title(L"Observatory");traceStage("native window");if(!fixture)nearby=std::make_shared<obswinui::NearbySession>();build();traceStage("shell built");window.Activate();traceStage("window activated");
+  resetProvider();refresh();traceStage("provider refresh queued");
   timer=window.DispatcherQueue().CreateTimer();timer.Interval(std::chrono::milliseconds(400));timer.Tick([this](auto&&,auto&&){nearbyTick();});timer.Start();
   if(!fixture){dashboardTimer=window.DispatcherQueue().CreateTimer();dashboardTimer.Interval(std::chrono::seconds(15));dashboardTimer.Tick([this](auto&&,auto&&){refresh();});dashboardTimer.Start();}
-  if(smoke){auto tick=window.DispatcherQueue().CreateTimer();tick.Interval(std::chrono::milliseconds(1400));tick.IsRepeating(false);tick.Tick([this,tick](auto&&,auto&&){
-   routeTo(12);obswinui::NearbySnapshot x;x.enabled=true;x.available=true;x.peers={{"fixture-peer",L"Fixture device",true}};x.files={L"fixture.pdf"};applyNearby(x);bool stable=usedText.Text()==L"1h 0m"&&coverageText.Text()==L"1h 5m"&&peerButtons.size()==1&&fileBar.Visibility()==Visibility::Collapsed;
+  if(smoke){auto tick=window.DispatcherQueue().CreateTimer();tick.Interval(std::chrono::milliseconds(250));tick.IsRepeating(true);auto attempts=std::make_shared<int>(0);tick.Tick([this,tick,attempts](auto&&,auto&&){
+   if(lastRevision==0&&++*attempts<60)return;
+   tick.Stop();traceStage("fixture assertion start");routeTo(12);obswinui::NearbySnapshot x;x.enabled=true;x.available=true;x.peers={{"fixture-peer",L"Fixture device",true}};x.files={L"fixture.pdf"};applyNearby(x);bool stable=usedText.Text()==L"1h 0m"&&coverageText.Text()==L"1h 5m"&&peerButtons.size()==1&&fileBar.Visibility()==Visibility::Collapsed;
    auto original=peerButtons.begin()->second;applyNearby(x);stable=stable&&peerButtons.begin()->second==original;
    x.phase=obswinui::NearbyPhase::Transfer;x.busy=true;x.title=L"fixture.pdf";x.file=2;x.fileTotal=4;x.total=2;x.totalBytes=8;applyNearby(x);stable=stable&&fileBar.Visibility()==Visibility::Visible&&totalBar.Visibility()==Visibility::Visible;
    x.phase=obswinui::NearbyPhase::Receipt;x.busy=false;x.receiptId=1;x.title=L"File delivered";x.detail=L"Signed receipt confirmed";applyNearby(x);stable=stable&&receipt.IsOpen()&&fileBar.Visibility()==Visibility::Collapsed;
-   std::ofstream out{std::filesystem::path(smokePath)};out<<(stable?"PASS WinUI shell and native Nearby state controls":"FAIL WinUI states")<<"\n";out.close();window.Close();
+   std::ofstream out{std::filesystem::path(smokePath)};out<<(stable?"PASS WinUI shell and native Nearby state controls":"FAIL WinUI states")<<"\n";out.close();traceStage(stable?"fixture assertions PASS":"fixture assertions FAIL");window.Close();
   });tick.Start();}
-  window.Closed([this](auto&&,auto&&){if(timer)timer.Stop();if(dashboardTimer)dashboardTimer.Stop();cancelAndClose();++generation;nearby.reset();if(notificationsRegistered)try{winrt::Microsoft::Windows::AppNotifications::AppNotificationManager::Default().Unregister();}catch(...){}});
+  window.Closed([this](auto&&,auto&&){traceStage("window closed");if(timer)timer.Stop();if(dashboardTimer)dashboardTimer.Stop();cancelAndClose();++generation;nearby.reset();if(notificationsRegistered)try{winrt::Microsoft::Windows::AppNotifications::AppNotificationManager::Default().Unregister();}catch(...){}});
  }
 };
 void App::resetProvider(){
@@ -298,7 +313,7 @@ void App::refresh(){
  }).detach();
 }
 void App::applySnapshot(const obsdash::DashboardSnapshot& x){
- if(lastRevision==x.revision)return;lastRevision=x.revision;latestDashboard=std::make_shared<obsdash::DashboardSnapshot>(x);
+ if(lastRevision==x.revision)return;traceStage("dashboard snapshot");lastRevision=x.revision;latestDashboard=std::make_shared<obsdash::DashboardSnapshot>(x);
  auto detail=[&](TextBlock const& t,const obsdash::SourceAvailability& a){text(t,hs(a.detail));};
  detail(status[0],x.windowsTimeline);detail(status[1],x.windowsTimeline);detail(status[2],x.windowsTimeline);detail(status[3],x.windowsHealth);detail(status[4],x.phoneMovement);
  detail(status[5],x.phoneSummary);detail(status[6],x.journal);detail(status[7],x.media);detail(status[8],x.transfer);detail(status[10],x.phoneSummary);
@@ -330,12 +345,15 @@ void App::applySnapshot(const obsdash::DashboardSnapshot& x){
 }
 #include "native_actions.inc"
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
+ initSmokeTrace();traceStage("entry");
  try{
-  init_apartment(apartment_type::single_threaded);
+  init_apartment(apartment_type::single_threaded);traceStage("COM initialized");
   PACKAGE_VERSION version{};version.Version=WINDOWSAPPSDK_RUNTIME_VERSION_UINT64;
-  auto hr=MddBootstrapInitialize2(WINDOWSAPPSDK_RELEASE_MAJORMINOR,WINDOWSAPPSDK_RELEASE_VERSION_TAG_W,version,0x0010);
+  auto hr=MddBootstrapInitialize2(WINDOWSAPPSDK_RELEASE_MAJORMINOR,WINDOWSAPPSDK_RELEASE_VERSION_TAG_W,version,0);
+  traceStage("bootstrap result",static_cast<uint32_t>(hr));
   if(FAILED(hr))return static_cast<int>(hr);
-  Application::Start([](auto&&){make<App>();});MddBootstrapShutdown();
+  Application::Start([](auto&&){traceStage("Application::Start callback");auto app=make<App>();app.UnhandledException([](auto&&,UnhandledExceptionEventArgs const& args){traceStage("XAML unhandled exception",static_cast<uint32_t>(args.Exception()));});traceStage("App constructed");});
+  traceStage("application returned");MddBootstrapShutdown();traceStage("bootstrap shutdown");
   return 0;
- }catch(hresult_error const& ex){return static_cast<int>(ex.code());}catch(...){return 1;}
+ }catch(hresult_error const& ex){traceStage("HRESULT exception",static_cast<uint32_t>(ex.code()));return static_cast<int>(ex.code());}catch(...){traceStage("C++ exception",1);return 1;}
 }
