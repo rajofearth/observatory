@@ -6,8 +6,9 @@ import java.util.*;
 /** Pure direct file-transfer service. Only an exact previously approved peer can enumerate
  * the files explicitly staged for it. No owner data, general filesystem or controls. */
 final class NearbyFileExchange {
-    final NearbyTrust.Pair pair;final File outgoing;final NearbyTrust.Replay replay;
-    NearbyFileExchange(NearbyTrust.Pair p,File root,NearbyTrust.Replay seen){pair=p;outgoing=root;replay=seen;}
+    final java.util.function.LongSupplier publication; final NearbyTrust.Pair pair;final File outgoing;final NearbyTrust.Replay replay;
+    NearbyFileExchange(NearbyTrust.Pair p,File root,NearbyTrust.Replay seen){this(p,root,seen,()->0L);}
+    NearbyFileExchange(NearbyTrust.Pair p,File root,NearbyTrust.Replay seen,java.util.function.LongSupplier epoch){pair=p;outgoing=root;replay=seen;publication=epoch;}
     static boolean ordinaryMime(String mime){return !MediaBrowseProtocol.MIME.equals(mime)&&!AudioJournalProtocol.MIME.equals(mime)&&!StatsExportProtocol.MIME.equals(mime);}
     RelayFileQueue.Transfer queue(InputStream source,String name,String mime,RelayFileQueue.Progress progress)throws Exception{
         if(!ordinaryMime(mime))throw new SecurityException("Nearby user files only");
@@ -23,9 +24,9 @@ final class NearbyFileExchange {
     JSONObject process(JSONObject signed,long now)throws Exception{
         JSONObject b=NearbyTrust.verifyRequest(signed,pair,replay,now);JSONObject data=processVerified(b);if(data.has("payload")){String payload=data.getString("payload");byte[] bytes=RelayCrypto.unb64(payload);data.remove("payload");data.put("payload_bytes",bytes.length).put("payload_sha256",RelayCrypto.hash(bytes));return NearbyTrust.response(pair,b,data).put("chunk_payload",payload);}return NearbyTrust.response(pair,b,data);}
     private JSONObject processVerified(JSONObject b)throws Exception{JSONObject data=b.getJSONObject("data");String op=b.getString("op");
-        if("list".equals(op)){RelayPairing.exact(data);JSONArray items=new JSONArray();for(RelayFileQueue.Transfer t:RelayFileQueue.list(outgoing)){
+        if("list".equals(op)){RelayPairing.exact(data);long epoch=publication.getAsLong();JSONArray items=new JSONArray();if((epoch&1)==0)for(RelayFileQueue.Transfer t:RelayFileQueue.list(outgoing)){
                 if(items.length()>=32)break;if(eligible(t)&&!t.accepted()&&!t.payloadRemoved())items.put(new JSONObject().put("manifest",t.manifest).put("manifest_sig",t.signature).put("manifest_sha256",RelayHttp.hash(t.manifest)));
-            }return new JSONObject().put("items",items);}
+            }if(publication.getAsLong()!=epoch)items=new JSONArray();return new JSONObject().put("items",items);}
         if("read".equals(op)){RelayPairing.exact(data,"id","index");RelayFileQueue.Transfer t=exact(data.getString("id"));int i=data.getInt("index");if(t.payloadRemoved()||i<0||i>=t.chunks())throw new SecurityException("Chunk unavailable");
             byte[] bytes=t.chunk(i);JSONObject desc=t.manifest.getJSONArray("chunks").getJSONObject(i);if(bytes.length!=desc.getInt("size")||!RelayCrypto.hash(bytes).equals(desc.getString("sha256")))throw new SecurityException("Spool integrity");
             return new JSONObject().put("id",t.id()).put("index",i).put("payload",RelayCrypto.b64(bytes));}
