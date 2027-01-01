@@ -27,6 +27,18 @@ template<class T> struct Com {
 void hr(HRESULT result,const char* why){need(SUCCEEDED(result),why);}
 bool same(const fs::path&a,const fs::path&b){return _wcsicmp(a.c_str(),b.c_str())==0;}
 void localPath(const fs::path&p){need(p.is_absolute()&&p.native().size()<MAX_PATH&&p.native().size()>3&&p.native()[1]==L':'&&p.native()[2]==L'\\',"Ordinary local path required");}
+// Shell Link may persist a valid 8.3 alias rather than the long local name.
+// Accept only an existing, ordinary local short/long alias to the same exact
+// path. Do not Resolve the link, expand variables or follow alternate targets.
+bool sameLocalAlias(const fs::path& a,const fs::path& b){
+ if(same(a,b))return true;
+ try{localPath(a);localPath(b);if(a.native().find(L'%')!=std::wstring::npos||b.native().find(L'%')!=std::wstring::npos)return false;
+  for(const auto& part:a)if(part==L"."||part==L"..")return false;
+  for(const auto& part:b)if(part==L"."||part==L"..")return false;
+  wchar_t aa[MAX_PATH]{},bb[MAX_PATH]{};const auto al=GetLongPathNameW(a.c_str(),aa,MAX_PATH),bl=GetLongPathNameW(b.c_str(),bb,MAX_PATH);
+  return al>0&&al<MAX_PATH&&bl>0&&bl<MAX_PATH&&same(fs::path(aa),fs::path(bb));
+ }catch(...){return false;}
+}
 fs::path currentStartup(){
  PWSTR raw=nullptr;auto h=SHGetKnownFolderPath(FOLDERID_Startup,KF_FLAG_DONT_VERIFY,nullptr,&raw);
  std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> path(raw,CoTaskMemFree);
@@ -69,7 +81,7 @@ bool exactLink(HANDLE file,const fs::path& host,std::string* reason=nullptr){
   Com<IShellLinkDataList> flags;hr(link->QueryInterface(IID_PPV_ARGS(flags.out())),"Link flags");DWORD v=0;hr(flags->GetFlags(&v),"Link flags");
   constexpr DWORD unsafe=SLDF_HAS_EXP_SZ|SLDF_RUN_IN_SEPARATE|SLDF_HAS_DARWINID|SLDF_RUNAS_USER|SLDF_FORCE_UNCNAME|SLDF_RUN_WITH_SHIMLAYER;
   int show=0;hr(link->GetShowCmd(&show),"Show mode");
-  need(!(v&unsafe),"Link has unsafe flags");need((v&SLDF_FORCE_NO_LINKTRACK)!=0,"Link tracking flag lost");need(arguments.empty(),"Link arguments differ");need(description==Marker,"Link description differs");need(show==SW_SHOWNORMAL,"Link show mode differs");need(same(fs::path(target),host),"Link target differs");need(same(fs::path(working),host.parent_path()),"Link working directory differs");return true;
+  need(!(v&unsafe),"Link has unsafe flags");need((v&SLDF_FORCE_NO_LINKTRACK)!=0,"Link tracking flag lost");need(arguments.empty(),"Link arguments differ");need(description==Marker,"Link description differs");need(show==SW_SHOWNORMAL,"Link show mode differs");need(sameLocalAlias(fs::path(target),host),"Link target differs");need(sameLocalAlias(fs::path(working),host.parent_path()),"Link working directory differs");return true;
  }catch(const std::exception& e){if(reason)*reason=e.what();return false;}catch(...){if(reason)*reason="Unknown link validation failure";return false;}
 }
 fs::path randomChild(const fs::path& parent,const wchar_t* prefix){
