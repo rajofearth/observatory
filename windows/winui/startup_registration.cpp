@@ -74,12 +74,14 @@ fs::path randomChild(const fs::path& parent,const wchar_t* prefix){
  GUID id{};hr(CoCreateGuid(&id),"Temporary identity");wchar_t text[40]{};need(StringFromGUID2(id,text,40)>0,"Temporary identity string");return parent/(std::wstring(prefix)+text+L".tmp");
 }
 void removeHandle(HANDLE h){FILE_DISPOSITION_INFO d{TRUE};need(SetFileInformationByHandle(h,FileDispositionInfo,&d,sizeof(d)),"Exact entry removal failed");}
-void createLink(const fs::path& folder,const fs::path& dest,const fs::path& target,const std::wstring& args=L""){
+void createLink(const fs::path& folder,const fs::path& dest,const fs::path& target,const std::wstring& args=L"",bool requireExact=true){
  auto b=encodeLink(target,args);auto temp=randomChild(folder,L".observatory-startup-");
  obs::Handle h(CreateFileW(temp.c_str(),GENERIC_READ|GENERIC_WRITE|DELETE,FILE_SHARE_READ,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_WRITE_THROUGH,nullptr));
  need(h.v!=INVALID_HANDLE_VALUE,"Temporary entry creation");
  try{
   DWORD written=0;need(WriteFile(h,b.data(),DWORD(b.size()),&written,nullptr)&&written==b.size()&&FlushFileBuffers(h),"Shortcut write");
+  LARGE_INTEGER beginning{};need(SetFilePointerEx(h,beginning,nullptr,FILE_BEGIN),"Shortcut seek");
+  if(requireExact)need(exactLink(h,target),"Generated shortcut did not preserve the exact target and attributes");
   auto path=dest.native();size_t bytes=path.size()*sizeof(wchar_t);std::vector<unsigned char> rename(sizeof(FILE_RENAME_INFO)+bytes+sizeof(wchar_t));
   auto* ri=reinterpret_cast<FILE_RENAME_INFO*>(rename.data());ri->ReplaceIfExists=FALSE;ri->RootDirectory=nullptr;ri->FileNameLength=DWORD(bytes);memcpy(ri->FileName,path.data(),bytes);
   need(SetFileInformationByHandle(h,FileRenameInfo,ri,DWORD(rename.size())),"Shortcut exists or cannot be atomically installed");
@@ -113,9 +115,9 @@ StartupStatus change(const fs::path& folder,const fs::path& host,bool enable){
 StartupStatus startupStatus()noexcept{try{return inspect(currentStartup(),expectedHost());}catch(...){return {};}}
 StartupStatus setStartup(bool enable)noexcept{try{return change(currentStartup(),expectedHost(),enable);}catch(...){return startupStatus();}}
 bool startupRegistrationSelfTest()noexcept{
- fs::path test;
+ fs::path test;bool ownFixture=false;
  try{
-  wchar_t path[MAX_PATH]{};need(GetTempPathW(MAX_PATH,path)>0,"Temporary directory");test=randomChild(fs::path(path),L"Observatory-Startup-Synthetic-");need(fs::create_directory(test),"Create explicit fixture");
+  wchar_t path[MAX_PATH]{};need(GetTempPathW(MAX_PATH,path)>0,"Temporary directory");test=randomChild(fs::path(path),L"Observatory-Startup-Synthetic-");need(fs::create_directory(test),"Create explicit fixture");ownFixture=true;
   auto folder=test/L"Startup",host=test/HostName;need(fs::create_directory(folder),"Create fixture Startup");
   auto real=expectedHost();obs::Handle pinned;hostPin(real,pinned);need(CopyFileW(real.c_str(),host.c_str(),TRUE),"Copy exact pinned executable");
   auto sentinel=folder/L"unrelated.txt";{obs::Handle f(CreateFileW(sentinel.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));need(f.v!=INVALID_HANDLE_VALUE,"Fixture sentinel");}
@@ -123,7 +125,7 @@ bool startupRegistrationSelfTest()noexcept{
   need(change(folder,host,true).state==StartupState::Registered,"Enable exact");
   need(change(folder,host,true).state==StartupState::Registered,"Idempotent");
   need(change(folder,host,false).state==StartupState::Off&&fs::exists(sentinel),"Disable exact only");
-  auto dest=folder/ShortcutName;createLink(folder,dest,host,L"--unexpected");
+  auto dest=folder/ShortcutName;createLink(folder,dest,host,L"--unexpected",false);
   need(inspect(folder,host).state==StartupState::Conflict,"Argument rejection");
   bool rejected=false;try{change(folder,host,false);}catch(...){rejected=true;}need(rejected&&fs::exists(dest),"Preserve conflicting link");
   rejected=false;try{change(folder,host,true);}catch(...){rejected=true;}need(rejected&&fs::exists(dest),"No overwrite");
@@ -136,6 +138,6 @@ bool startupRegistrationSelfTest()noexcept{
   need(!change(folder,host,false).registered&&!fs::exists(dest),"Stale exact entry removed");
   rejected=false;try{change(folder,host,true);}catch(...){rejected=true;}need(rejected&&!fs::exists(dest)&&fs::exists(sentinel),"Hash mismatch blocks registration");
   fs::remove_all(test);return true;
- }catch(...){if(!test.empty())try{fs::remove_all(test);}catch(...){}return false;}
+ }catch(...){if(ownFixture)try{fs::remove_all(test);}catch(...){}return false;}
 }
 }
