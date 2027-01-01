@@ -8,7 +8,7 @@ struct PeerView {string id,label,route;bool trusted=false,online=false;};
 struct PairView {string transcript,label,sas;bool outgoing=false;};
 struct TransferView {string peer,file,phase;uint64_t verified=0,total=0;unsigned index=0,count=0;bool receipt=false;string id;};
 struct NearbySnapshot {
- bool enabled=false,paused=false,available=false;
+ bool enabled=false,paused=false,available=false,tailnetEnabled=false,tailnetAvailable=false;
  string status="Offline";
  std::vector<PeerView> peers;
  std::vector<OutgoingFile> outgoing;
@@ -27,6 +27,7 @@ public:
  NearbySnapshot snapshot()const;
  void enable(bool);
  void pause(bool);
+ void tailnet(bool);
  void attachPairUi(bool);
  void send(const string& peer,const std::vector<std::filesystem::path>& files);
  void verify(const string& peer);

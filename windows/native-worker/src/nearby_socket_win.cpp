@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include "nearby_socket_win.hpp"
 #include <atomic>
@@ -16,12 +17,14 @@ bool validLocal(const LocalLink& link){
 #ifdef OBS_NEARBY_TEST_FIXTURE
  if(link.fixtureLoopback)return link.address==0x7f000001u;
 #endif
+ if(link.tailnet)return tailnetIPv4(link.address)&&link.prefix==32&&link.interfaceIndex;
  return privateIPv4(link.address)&&link.prefix>=1&&link.prefix<=30&&link.interfaceIndex;
 }
 bool validPeer(const LocalLink& link,uint32_t other){
 #ifdef OBS_NEARBY_TEST_FIXTURE
  if(link.fixtureLoopback)return link.address==0x7f000001u&&other==0x7f000001u;
 #endif
+ if(link.tailnet)return validLocal(link)&&other!=link.address&&link.tailnet->contains(other);
  return localPeerIPv4(link.address,other,link.prefix);
 }
 void nonblocking(SOCKET s){u_long mode=1;require(ioctlsocket(s,FIONBIO,&mode)==0,"socket mode");}
@@ -33,17 +36,17 @@ J recvFrame(SOCKET s,const std::atomic<bool>& stopped){auto end=Clock::now()+std
 void sendFrame(SOCKET s,const J& j,const std::atomic<bool>& stopped){auto end=Clock::now()+std::chrono::seconds(12);writeFrame(j,[&](const Bytes& b){writeBytes(s,b,end,stopped);});}
 }
 struct WindowsSocketClient::Impl{Winsock net;Sock socket;std::atomic<bool> stopped{false};std::mutex callLock;LocalLink link;Discovered peer;
- Impl(LocalLink l,Discovered p):link(l),peer(std::move(p)){require(validPeer(link,peer.address)&&peer.port,"same local link required");socket.s=::socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);require(socket.s!=INVALID_SOCKET,"socket unavailable");options(socket.s);auto local=address(link.address,0);require(bind(socket.s,reinterpret_cast<sockaddr*>(&local),sizeof(local))==0,"local bind");auto remote=address(peer.address,peer.port);int ret=connect(socket.s,reinterpret_cast<sockaddr*>(&remote),sizeof(remote));if(ret==SOCKET_ERROR){require(WSAGetLastError()==WSAEWOULDBLOCK,"nearby connect");waitFor(socket.s,true,Clock::now()+std::chrono::milliseconds(3500),stopped);int error=0,len=sizeof(error);require(getsockopt(socket.s,SOL_SOCKET,SO_ERROR,reinterpret_cast<char*>(&error),&len)==0&&error==0,"nearby connect failed");}}
+ Impl(LocalLink l,Discovered p):link(l),peer(std::move(p)){require(validPeer(link,peer.address)&&peer.port&&(!link.tailnet||peer.port==TAILNET_PORT),"Authorized exact route required");socket.s=::socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);require(socket.s!=INVALID_SOCKET,"socket unavailable");options(socket.s);if(link.tailnet){DWORD index=htonl(link.interfaceIndex);require(setsockopt(socket.s,IPPROTO_IP,IP_UNICAST_IF,reinterpret_cast<char*>(&index),sizeof(index))==0,"Tailnet interface bind");}auto local=address(link.address,0);require(bind(socket.s,reinterpret_cast<sockaddr*>(&local),sizeof(local))==0,"local bind");auto remote=address(peer.address,peer.port);int ret=connect(socket.s,reinterpret_cast<sockaddr*>(&remote),sizeof(remote));if(ret==SOCKET_ERROR){require(WSAGetLastError()==WSAEWOULDBLOCK,"nearby connect");waitFor(socket.s,true,Clock::now()+std::chrono::milliseconds(3500),stopped);int error=0,len=sizeof(error);require(getsockopt(socket.s,SOL_SOCKET,SO_ERROR,reinterpret_cast<char*>(&error),&len)==0&&error==0,"nearby connect failed");}}
  J call(const J& q){std::lock_guard<std::mutex> g(callLock);require(!stopped,"nearby stopped");try{sendFrame(socket.s,q,stopped);return recvFrame(socket.s,stopped);}catch(...){stop();throw;}}
  void stop()noexcept{if(!stopped.exchange(true)&&socket.s!=INVALID_SOCKET)shutdown(socket.s,SD_BOTH);}
 };
 WindowsSocketClient::WindowsSocketClient(const LocalLink& l,const Discovered& p):p(std::make_unique<Impl>(l,p)){}WindowsSocketClient::~WindowsSocketClient(){stop();}J WindowsSocketClient::call(const J& q){return p->call(q);}void WindowsSocketClient::stop()noexcept{if(p)p->stop();}
 struct WindowsSocketServer::Impl {Winsock net;Sock listener;LocalLink link;FrameHandler handler;FrameSent sent;std::atomic<bool> stopped{false};std::thread accept;std::mutex workersLock;uint16_t assigned=0;
  struct Task{std::thread th;std::atomic<bool> done{false};};std::vector<std::unique_ptr<Task>> tasks;
- Impl(LocalLink l,FrameHandler f,FrameSent s):link(l),handler(std::move(f)),sent(std::move(s)){require(validLocal(link)&&bool(handler),"foreground private link required");listener.s=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);require(listener.s!=INVALID_SOCKET,"listener unavailable");BOOL yes=TRUE;require(setsockopt(listener.s,SOL_SOCKET,SO_EXCLUSIVEADDRUSE,reinterpret_cast<char*>(&yes),sizeof(yes))==0,"exclusive listener");nonblocking(listener.s);auto addr=address(link.address,0);require(bind(listener.s,reinterpret_cast<sockaddr*>(&addr),sizeof(addr))==0&&listen(listener.s,4)==0,"local listener refused");int n=sizeof(addr);require(getsockname(listener.s,reinterpret_cast<sockaddr*>(&addr),&n)==0,"listener address");assigned=ntohs(addr.sin_port);tasks.reserve(4);accept=std::thread([this]{loop();});}
+ Impl(LocalLink l,FrameHandler f,FrameSent s,uint16_t fixedPort):link(l),handler(std::move(f)),sent(std::move(s)){require(validLocal(link)&&bool(handler)&&(link.tailnet?fixedPort==TAILNET_PORT:fixedPort==0),"exact private link required");listener.s=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);require(listener.s!=INVALID_SOCKET,"listener unavailable");BOOL yes=TRUE;require(setsockopt(listener.s,SOL_SOCKET,SO_EXCLUSIVEADDRUSE,reinterpret_cast<char*>(&yes),sizeof(yes))==0,"exclusive listener");nonblocking(listener.s);auto addr=address(link.address,fixedPort);require(bind(listener.s,reinterpret_cast<sockaddr*>(&addr),sizeof(addr))==0&&listen(listener.s,4)==0,"local listener refused");int n=sizeof(addr);require(getsockname(listener.s,reinterpret_cast<sockaddr*>(&addr),&n)==0,"listener address");assigned=ntohs(addr.sin_port);tasks.reserve(4);accept=std::thread([this]{loop();});}
  void loop()noexcept{while(!stopped){try{waitFor(listener.s,false,Clock::now()+std::chrono::seconds(1),stopped);}catch(...){continue;}sockaddr_in remote{};int n=sizeof(remote);Sock s(::accept(listener.s,reinterpret_cast<sockaddr*>(&remote),&n));if(s.s==INVALID_SOCKET||!validPeer(link,ntohl(remote.sin_addr.s_addr)))continue;try{std::lock_guard<std::mutex> g(workersLock);for(auto it=tasks.begin();it!=tasks.end();)if((*it)->done){(*it)->th.join();it=tasks.erase(it);}else ++it;if(tasks.size()>=4)continue;options(s.s);auto task=std::make_unique<Task>();auto raw=task.get();SOCKET fd=s.s;task->th=std::thread([this,raw,fd]{Sock c(fd);try{while(!stopped){J q=recvFrame(c.s,stopped);if(stopped)break;J a=handler(q);if(stopped)break;sendFrame(c.s,a,stopped);if(sent)sent(q,a);}}catch(...){}raw->done=true;});s.s=INVALID_SOCKET;tasks.push_back(std::move(task));}catch(...){}}}
  void stop()noexcept{stopped=true;if(accept.joinable())accept.join();std::lock_guard<std::mutex> g(workersLock);for(auto& t:tasks)if(t->th.joinable())t->th.join();tasks.clear();}
  ~Impl(){stop();}
 };
-WindowsSocketServer::WindowsSocketServer(const LocalLink& l,FrameHandler f,FrameSent s):p(std::make_unique<Impl>(l,std::move(f),std::move(s))){}WindowsSocketServer::~WindowsSocketServer(){stop();}uint16_t WindowsSocketServer::port()const{return p->assigned;}void WindowsSocketServer::stop()noexcept{if(p)p->stop();}
+WindowsSocketServer::WindowsSocketServer(const LocalLink& l,FrameHandler f,FrameSent s,uint16_t fixedPort):p(std::make_unique<Impl>(l,std::move(f),std::move(s),fixedPort)){}WindowsSocketServer::~WindowsSocketServer(){stop();}uint16_t WindowsSocketServer::port()const{return p->assigned;}void WindowsSocketServer::stop()noexcept{if(p)p->stop();}
 }

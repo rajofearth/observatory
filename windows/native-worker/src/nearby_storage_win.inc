@@ -1,4 +1,5 @@
 #include "nearby_storage_win.hpp"
+#include "nearby_route.hpp"
 #include <shlobj.h>
 namespace obsnearby {
 namespace fs=std::filesystem;
@@ -89,11 +90,15 @@ WindowsNearbyStorage::WindowsNearbyStorage(Crypto& c):p(std::make_unique<Impl>(c
 #ifdef OBS_NEARBY_TEST_FIXTURE
 WindowsNearbyStorage::WindowsNearbyStorage(Crypto& c,const fs::path& root):p(std::make_unique<Impl>(c,root)){}
 #endif
+bool WindowsNearbyStorage::tailnetEnabled(){std::lock_guard<std::recursive_mutex> g(p->lock);auto q=p->root/L"tailnet-enabled.dpapi";if(absent(q))return false;auto j=readProtected(p->c,q,context(p->local.id,"tailnet-enabled"));require(j.keys({"enabled"}));return j.at("enabled").boolean();}
+void WindowsNearbyStorage::tailnetEnabled(bool enabled){std::lock_guard<std::recursive_mutex> g(p->lock);auto q=p->root/L"tailnet-enabled.dpapi";atomicDoc(p->c,q,context(p->local.id,"tailnet-enabled"),J::obj({{"enabled",J::bl(enabled)}}),!absent(q));}
+J WindowsNearbyStorage::route(const Peer& peer,int64_t now){std::lock_guard<std::recursive_mutex> g(p->trustLock);auto pin=p->known(peer.id);if(!pin||!same(*pin,peer))return J{};auto dir=childFolder(p->root,L"route-hints");auto q=dir/fs::u8path(peer.id+".dpapi");if(absent(q))return J{};try{auto doc=readProtected(p->c,q,context(p->local.id,"route-hint",peer.id));require(doc.keys({"fingerprint","endpoint"})&&doc.at("fingerprint").str()==fingerprint(p->c,*pin));return validateRouteHint(doc.at("endpoint"),now);}catch(...){return J{};}}
+void WindowsNearbyStorage::rememberRoute(const Peer& peer,const J& hint,int64_t now){std::lock_guard<std::recursive_mutex> g(p->trustLock);auto pin=p->known(peer.id);require(pin&&same(*pin,peer),"No route trust");validateRouteHint(hint,now);auto dir=childFolder(p->root,L"route-hints");auto q=dir/fs::u8path(peer.id+".dpapi");if(hint.o.empty())return;atomicDoc(p->c,q,context(p->local.id,"route-hint",peer.id),J::obj({{"fingerprint",J::st(fingerprint(p->c,*pin))},{"endpoint",hint}}),!absent(q));}
 std::pair<bool,bool> WindowsNearbyStorage::backgroundSettings(){std::lock_guard<std::recursive_mutex> g(p->lock);auto q=p->root/L"sharing-settings.dpapi";if(absent(q))return {false,false};auto j=readProtected(p->c,q,context(p->local.id,"sharing-settings"));require(j.keys({"enabled","paused"}));return {j.at("enabled").boolean(),j.at("paused").boolean()};}
 void WindowsNearbyStorage::backgroundSettings(bool enabled,bool paused){std::lock_guard<std::recursive_mutex> g(p->lock);auto q=p->root/L"sharing-settings.dpapi";atomicDoc(p->c,q,context(p->local.id,"sharing-settings"),J::obj({{"enabled",J::bl(enabled)},{"paused",J::bl(paused)}}),!absent(q));}
 Device WindowsNearbyStorage::identity()const{return p->local;}string WindowsNearbyStorage::label()const{return p->label;}fs::path WindowsNearbyStorage::saveFolder()const{return p->dest;}
 std::optional<Peer> WindowsNearbyStorage::known(const string&id){return p->known(id);}void WindowsNearbyStorage::remember(const Pair& pair){p->remember(pair);}std::vector<Peer> WindowsNearbyStorage::trusted(){return p->trusted();}
-void WindowsNearbyStorage::forget(const string&id){std::lock_guard<std::recursive_mutex> g(p->trustLock);auto pin=p->known(id);if(pin)safeDelete(p->pinPath(id));}
+void WindowsNearbyStorage::forget(const string&id){std::lock_guard<std::recursive_mutex> g(p->trustLock);auto pin=p->known(id);if(pin)safeDelete(p->pinPath(id));auto dir=childFolder(p->root,L"route-hints");auto route=dir/fs::u8path(id+".dpapi");if(!absent(route))safeDelete(route);}
 Manifest WindowsNearbyStorage::stage(const Pair& pair,const fs::path& chosen,const std::function<void(uint64_t,uint64_t)>& progress){return p->stage(pair,chosen,progress);}
 std::vector<Manifest> WindowsNearbyStorage::pendingFor(const Pair& pair){std::lock_guard<std::recursive_mutex> g(p->lock);p->requirePair(pair);std::vector<Manifest> result;for(const auto&e:fs::directory_iterator(p->out)){auto id=e.path().filename().u8string();require(uuid(id));auto row=p->entry(id);if(row&&row->m.to==pair.remote.id&&row->peerFingerprint==fingerprint(p->c,pair.remote)&&!p->delivered(*row,pair.remote)){result.push_back(row->m);if(result.size()==32)break;}}return result;}
 std::unique_ptr<QueueSource> WindowsNearbyStorage::exact(const Pair& pair,const string&id){std::lock_guard<std::recursive_mutex> g(p->lock);p->requirePair(pair);auto row=p->entry(id);if(!row||row->m.to!=pair.remote.id||row->peerFingerprint!=fingerprint(p->c,pair.remote))return {};outboundManifest(p->c,pair,row->m);return std::make_unique<NearbyQueue>(p->c,row->m,pair.remote,p->outDir(id),p->lock,p->local.id);}

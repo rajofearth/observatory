@@ -15,7 +15,7 @@ public:
 class WindowsSocketServer {
  struct Impl;std::unique_ptr<Impl> p;
 public:
- WindowsSocketServer(const LocalLink&,FrameHandler,FrameSent sent={});~WindowsSocketServer();
+ WindowsSocketServer(const LocalLink&,FrameHandler,FrameSent sent={},uint16_t fixedPort=0);~WindowsSocketServer();
  WindowsSocketServer(const WindowsSocketServer&)=delete;WindowsSocketServer& operator=(const WindowsSocketServer&)=delete;
  uint16_t port()const;void stop()noexcept;
 };
