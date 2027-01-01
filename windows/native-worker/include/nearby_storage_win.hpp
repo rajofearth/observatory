@@ -15,6 +15,7 @@ public:
 #endif
  ~WindowsNearbyStorage();
  WindowsNearbyStorage(const WindowsNearbyStorage&)=delete;WindowsNearbyStorage& operator=(const WindowsNearbyStorage&)=delete;
+ std::pair<bool,bool> backgroundSettings();void backgroundSettings(bool enabled,bool paused);
  Device identity()const;string label()const;std::filesystem::path saveFolder()const;
  std::optional<Peer> known(const string&)override;void remember(const Pair&)override;void forget(const string&)override;
  std::vector<Peer> trusted();

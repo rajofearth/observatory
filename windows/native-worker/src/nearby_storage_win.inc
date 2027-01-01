@@ -89,6 +89,8 @@ WindowsNearbyStorage::WindowsNearbyStorage(Crypto& c):p(std::make_unique<Impl>(c
 #ifdef OBS_NEARBY_TEST_FIXTURE
 WindowsNearbyStorage::WindowsNearbyStorage(Crypto& c,const fs::path& root):p(std::make_unique<Impl>(c,root)){}
 #endif
+std::pair<bool,bool> WindowsNearbyStorage::backgroundSettings(){std::lock_guard<std::recursive_mutex> g(p->lock);auto q=p->root/L"sharing-settings.dpapi";if(absent(q))return {false,false};auto j=readProtected(p->c,q,context(p->local.id,"sharing-settings"));require(j.keys({"enabled","paused"}));return {j.at("enabled").boolean(),j.at("paused").boolean()};}
+void WindowsNearbyStorage::backgroundSettings(bool enabled,bool paused){std::lock_guard<std::recursive_mutex> g(p->lock);auto q=p->root/L"sharing-settings.dpapi";atomicDoc(p->c,q,context(p->local.id,"sharing-settings"),J::obj({{"enabled",J::bl(enabled)},{"paused",J::bl(paused)}}),!absent(q));}
 Device WindowsNearbyStorage::identity()const{return p->local;}string WindowsNearbyStorage::label()const{return p->label;}fs::path WindowsNearbyStorage::saveFolder()const{return p->dest;}
 std::optional<Peer> WindowsNearbyStorage::known(const string&id){return p->known(id);}void WindowsNearbyStorage::remember(const Pair& pair){p->remember(pair);}std::vector<Peer> WindowsNearbyStorage::trusted(){return p->trusted();}
 void WindowsNearbyStorage::forget(const string&id){std::lock_guard<std::recursive_mutex> g(p->trustLock);auto pin=p->known(id);if(pin)safeDelete(p->pinPath(id));}
