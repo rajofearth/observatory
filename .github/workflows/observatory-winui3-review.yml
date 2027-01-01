@@ -65,7 +65,12 @@ jobs:
           $install=Start-Process $runtime -ArgumentList '--quiet' -Wait -PassThru
           if($install.ExitCode -ne 0){throw "Runtime installation failed: $($install.ExitCode)"}
           $path=Join-Path (Resolve-Path review-output).Path 'WINUI-FIXTURE-SMOKE.txt'
-          Get-AppxPackage -Name 'Microsoft.WindowsAppRuntime*' | Select-Object Name,Version,Architecture | Format-Table -AutoSize
+          # Appx module is Windows PowerShell native, not guaranteed in pwsh 7.
+          # Registration listing is diagnostic only; the application smoke remains mandatory.
+          try {
+            & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -NonInteractive -Command "Get-AppxPackage -Name 'Microsoft.WindowsAppRuntime*' | Select-Object Name,Version,Architecture | Format-Table -AutoSize"
+            if($LASTEXITCODE){Write-Warning "Runtime registration listing unavailable: $LASTEXITCODE"}
+          } catch { Write-Warning "Runtime registration listing unavailable" }
           Write-Host "Interactive session: $([Environment]::UserInteractive)"
           $start=Get-Date
           $p=Start-Process (Resolve-Path review-output/Observatory-WinUI.exe) -ArgumentList ('--ui-smoke "'+$path+'"') -PassThru
