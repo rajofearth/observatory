@@ -41,6 +41,7 @@
 #include <sstream>
 #include <algorithm>
 #include "nearby_ipc_session.hpp"
+#include "startup_registration.hpp"
 #include "../data-provider/dashboard_windows.hpp"
 #include "../native-ui/core/windows_file_dialog.hpp"
 #include "../native-ui/core/journal_ui_model.hpp"
@@ -178,6 +179,7 @@ struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataP
  std::map<std::string,Button> peerButtons;std::vector<obswinui::NearbyPeer> displayedPeers;
  std::vector<obswinui::NearbyTrusted> displayedTrusted;std::vector<obswinui::NearbyOutgoing> displayedOutgoing;std::string activePrompt;uint64_t lastReceipt=0;bool notificationsRegistered=false;
  bool updatingNearby=false,pairAttached=false;
+ ToggleSwitch startupSwitch{nullptr};TextBlock startupHint{nullptr};bool startupUpdating=false,startupBusy=false;
 std::shared_ptr<obsdash::DashboardProvider> provider;
  HWND owner(){auto native=window.as<::IWindowNative>();HWND h{};check_hresult(native->get_WindowHandle(&h));return h;}
  void parseArgs(){
@@ -187,7 +189,7 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
  }
  void routeTo(size_t i){if(i>=pages.size()||currentRoute==i)return;
   currentRoute=i;nav.Content(pages[i]);if(nav.SelectedItem()!=navItems[i])nav.SelectedItem(navItems[i]);
-  if(nearby&&!fixture){pairAttached=i==12;nearby->attachPairUi(pairAttached);}
+  if(nearby&&!fixture){pairAttached=i==12;nearby->attachPairUi(pairAttached);}if(i==9)refreshStartup();
  }
  StackPanel newPage(size_t i,hstring initial=L""){
   traceStage("build route",static_cast<uint32_t>(i));auto p=pagePanel();p.Children().Append(label(routes[i].name,28,true));
@@ -204,6 +206,37 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
   metric(L"PC active time",usedText);metric(L"Observed coverage",coverageText);metric(L"Phone screen time",phoneText);p.Children().Append(metrics);
   p.Children().Append(label(L"Top applications",20,true));p.Children().Append(apps.view);
  }
+ void applyStartup(obswinui::StartupStatus const& s){
+  using S=obswinui::StartupState;startupUpdating=true;startupSwitch.IsOn(s.registered);startupSwitch.IsEnabled(s.canChange&&!fixture);
+  switch(s.state){
+   case S::Off:text(startupHint,L"Not registered. Nearby starts only when you open Observatory.");break;
+   case S::Registered:text(startupHint,L"Registered for your Windows sign-in. Windows Startup settings still apply. Sharing itself follows the Nearby switch.");break;
+   case S::Stale:text(startupHint,L"The registered agent is missing or changed. Turn off to remove this shortcut.");break;
+   case S::Conflict:text(startupHint,L"A different startup shortcut already uses this name. It has been left untouched.");break;
+   default:text(startupHint,L"Startup registration unavailable. Keep the verified app folder in place.");break;
+  }
+  startupUpdating=false;
+ }
+ void refreshStartup(std::optional<bool> change={}){
+  if(fixture){startupSwitch.IsEnabled(false);text(startupHint,L"Startup changes are disabled in fixture mode.");return;}
+  if(startupBusy)return;startupBusy=true;enable(startupSwitch,false);text(startupHint,change.has_value()?L"Updating startup registration…":L"Checking startup registration…");
+  auto dispatcher=window.DispatcherQueue();auto weak=get_weak();
+  std::thread([dispatcher,weak,change]{
+   obswinui::StartupStatus status;
+   try{init_apartment(apartment_type::single_threaded);status=change.has_value()?obswinui::setStartup(*change):obswinui::startupStatus();uninit_apartment();}catch(...){}
+   dispatcher.TryEnqueue([weak,status,change]{if(auto self=weak.get()){self->startupBusy=false;self->applyStartup(status);
+    if(change.has_value()&&*change!=status.registered&&status.state!=obswinui::StartupState::Conflict&&status.state!=obswinui::StartupState::Stale&&status.state!=obswinui::StartupState::Unavailable)
+     text(self->startupHint,L"Windows did not change the startup shortcut. Try again or use Startup apps.");
+   }});
+  }).detach();
+ }
+ void buildStartupSettings(StackPanel const& page){
+  page.Children().Append(label(L"Background sharing",20,true));
+  startupSwitch=ToggleSwitch();startupSwitch.Header(box_value(L"Start with Windows"));startupSwitch.OnContent(box_value(L"Registered"));startupSwitch.OffContent(box_value(L"Not registered"));startupSwitch.IsEnabled(false);
+  startupSwitch.Toggled([this](auto&&,auto&&){if(!startupUpdating&&!startupBusy&&!fixture)refreshStartup(startupSwitch.IsOn());});
+  page.Children().Append(startupSwitch);startupHint=label(L"Starts the Nearby agent at your sign-in, not the app or collector.",14,false,true);page.Children().Append(startupHint);
+  auto windowsSettings=action(L"Windows Startup apps");windowsSettings.Click([this](auto&&,auto&&){if(!fixture)ShellExecuteW(owner(),L"open",L"ms-settings:startupapps",nullptr,nullptr,SW_SHOWNORMAL);});page.Children().Append(windowsSettings);
+ }
  void buildRoutes(){
   auto p=newPage(1,L"No verified intervals for the selected date.");p.Children().Append(timeline.view);
   p=newPage(2,L"Application activity uses recorded foreground intervals.");p.Children().Append(appDetails.view);
@@ -215,7 +248,7 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
   p=newPage(6,L"Choose the date and refresh verified received sessions.");initJournalActions(p);
   p=newPage(7,L"No verified media scope. Media browsing and download require an explicitly granted device.");initMediaActions(p);
   p=newPage(8,L"Use Nearby share for direct local files, or an explicitly enrolled relay recipient.");auto b=action(L"Open Nearby share",true);b.Click([this](auto&&,auto&&){routeTo(12);});p.Children().Append(b);p.Children().Append(queue.view);initTransferActions(p);
-  p=newPage(9,L"Local history is read-only. Paired reports must be authenticated; unavailable sources never become synthetic data.");auto access=action(L"Choose local journal folder");access.Click([this](auto&&,auto&&){try{auto paths=pickFiles(owner(),true);if(!paths.empty()){scopeOverride=paths[0].wstring();resetProvider();refresh();}}catch(...){text(status[9],L"Could not choose the folder.");}});p.Children().Append(access);
+  p=newPage(9,L"Local history is read-only. Paired reports must be authenticated; unavailable sources never become synthetic data.");auto access=action(L"Choose local journal folder");access.Click([this](auto&&,auto&&){try{auto paths=pickFiles(owner(),true);if(!paths.empty()){scopeOverride=paths[0].wstring();resetProvider();refresh();}}catch(...){text(status[9],L"Could not choose the folder.");}});p.Children().Append(access);buildStartupSettings(p);
   p=newPage(10,L"No verified paired report.");phonePicker=ComboBox();phonePicker.Header(box_value(L"Phone source"));phonePicker.PlaceholderText(L"Choose a verified phone source");phonePicker.SelectionChanged([this](auto&&,auto&&){if(selectingPhone||!provider)return;int i=phonePicker.SelectedIndex();if(i>=0&&size_t(i)<phoneMeta.size()){auto m=phoneMeta[size_t(i)];provider->selectPhoneSource(m.device,m.source);refresh();}});p.Children().Append(phonePicker);p.Children().Append(paired.view);initStatsActions(p);
   p=newPage(11,L"Sharing a PC day requires a fresh local source, verified enrollment and an explicit recipient.");initShareActions(p);
   buildNearby();
@@ -333,7 +366,7 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
     if(*phase==0){sizeFixtureWindow(owner());routeTo(0);*phase=1;return;}
     if(*phase==1){traceStage(captureFixtureWindow(owner(),folder/L"WINUI-OVERVIEW.bmp")?"overview screenshot captured":"overview screenshot unavailable");routeTo(12);demo->enabled=true;demo->available=true;demo->hostConnected=true;demo->status=L"Explicit synthetic fixture · not live devices";demo->peers={{"fixture-peer",L"Fixture device",true,true,L"LAN"}};demo->files={L"fixture.pdf"};applyNearby(*demo);*phase=2;return;}
     if(*phase==2){traceStage(captureFixtureWindow(owner(),folder/L"WINUI-NEARBY.bmp")?"Nearby screenshot captured":"Nearby screenshot unavailable");tick.Stop();traceStage("fixture assertion start");
-     auto x=*demo;bool stable=usedText.Text()==L"1h 0m"&&coverageText.Text()==L"1h 5m"&&peerButtons.size()==1&&fileBar.Visibility()==Visibility::Collapsed;
+     auto x=*demo;routeTo(9);bool startupSafe=!startupSwitch.IsEnabled()&&!startupSwitch.IsOn();routeTo(12);bool stable=startupSafe&&usedText.Text()==L"1h 0m"&&coverageText.Text()==L"1h 5m"&&peerButtons.size()==1&&fileBar.Visibility()==Visibility::Collapsed;
      auto original=peerButtons.begin()->second;applyNearby(x);stable=stable&&peerButtons.begin()->second==original;
      x.phase=obswinui::NearbyPhase::Transfer;x.busy=true;x.title=L"fixture.pdf";x.file=2;x.fileTotal=4;x.total=2;x.totalBytes=8;applyNearby(x);stable=stable&&fileBar.Visibility()==Visibility::Visible&&totalBar.Visibility()==Visibility::Visible;
      x.phase=obswinui::NearbyPhase::Receipt;x.busy=false;x.receiptId=1;x.title=L"File delivered";x.detail=L"Signed receipt confirmed";applyNearby(x);stable=stable&&receipt.IsOpen()&&fileBar.Visibility()==Visibility::Collapsed;
@@ -341,6 +374,7 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
     }
    });tick.Start();}
 
+  window.Activated([this](auto&&,WindowActivatedEventArgs const& e){if(currentRoute==9&&!fixture&&e.WindowActivationState()!=WindowActivationState::Deactivated)refreshStartup();});
   window.Closed([this](auto&&,auto&&){traceStage("window closed");if(timer)timer.Stop();if(dashboardTimer)dashboardTimer.Stop();cancelAndClose();++generation;if(nearby)nearby->attachPairUi(false);nearby.reset();if(notificationsRegistered)try{winrt::Microsoft::Windows::AppNotifications::AppNotificationManager::Default().Unregister();}catch(...){}});
  }
 };

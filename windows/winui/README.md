@@ -23,7 +23,7 @@ ARM64 worker/reader can be staged for the user's ARM64 Windows machine.
   No sockets, discovery, trust or storage ownership lives in the UI. Chosen
   paths remain in the local view until an explicit recipient tap. Verified
   route and online state are separate; unavailable hosts do not become fake
-  devices. No new startup registration is performed. Enabling sharing or
+  devices. Startup is off by default; Privacy and access exposes an explicit current-user Start with Windows shortcut to the exact SHA-verified Nearby agent only, with no arguments or privilege change. Windows Startup apps can override the registered shortcut; keep the extracted folder in place. Disable removes only the exact owned shortcut. No registration occurs until a user changes the toggle. The temporary COM shortcut fixture never accesses the real Startup folder. Enabling sharing or
   existing Tailscale is explicit; saved preferences survive closing the app.
 - Native controls are updated only when immutable content changes. Real
   receiving/preparing progress is distinguished from queued encrypted files;
