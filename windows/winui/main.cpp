@@ -4,6 +4,7 @@
 #include <winsock2.h>
 #include <windows.h>
 #include <appmodel.h>
+#include <dwmapi.h>
 #ifdef GetCurrentTime
 #undef GetCurrentTime
 #endif
@@ -32,6 +33,7 @@
 #include <iterator>
 #include <map>
 #include <unordered_map>
+#include <set>
 #include <memory>
 #include <thread>
 #include <fstream>
@@ -61,6 +63,27 @@ void initSmokeTrace(){
  for(int i=1;i+1<count;i++)if(wcscmp(args[i],L"--ui-smoke")==0||wcscmp(args[i],L"--framework-base-probe")==0){smokeTrace=std::wstring(args[i+1])+L".trace";break;}
  LocalFree(args);
 }
+// Hosted synthetic fixture only: capture the actual visible native window.
+// No desktop-wide output or capture of real user data is permitted.
+bool captureFixtureWindow(HWND window,const std::filesystem::path& output){
+ if(!window||GetForegroundWindow()!=window||!IsWindowVisible(window))return false;
+ RECT r{};if(FAILED(DwmGetWindowAttribute(window,DWMWA_EXTENDED_FRAME_BOUNDS,&r,sizeof(r)))&&!GetWindowRect(window,&r))return false;
+ int w=r.right-r.left,h=r.bottom-r.top;if(w<320||h<240||w>4096||h>4096)return false;
+ const int sx=GetSystemMetrics(SM_XVIRTUALSCREEN),sy=GetSystemMetrics(SM_YVIRTUALSCREEN);
+ if(r.left<sx||r.top<sy||r.right>sx+GetSystemMetrics(SM_CXVIRTUALSCREEN)||r.bottom>sy+GetSystemMetrics(SM_CYVIRTUALSCREEN))return false;
+ HDC screen=GetDC(nullptr);if(!screen)return false;HDC copy=CreateCompatibleDC(screen);HBITMAP bitmap=copy?CreateCompatibleBitmap(screen,w,h):nullptr;
+ if(!bitmap){if(copy)DeleteDC(copy);ReleaseDC(nullptr,screen);return false;}
+ auto old=SelectObject(copy,bitmap);BOOL copied=BitBlt(copy,0,0,w,h,screen,r.left,r.top,SRCCOPY|CAPTUREBLT);SelectObject(copy,old);
+ BITMAPINFO details{};details.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);details.bmiHeader.biWidth=w;details.bmiHeader.biHeight=h;details.bmiHeader.biPlanes=1;details.bmiHeader.biBitCount=32;details.bmiHeader.biCompression=BI_RGB;
+ std::vector<unsigned char> pixels(size_t(w)*size_t(h)*4);auto got=copied?GetDIBits(copy,bitmap,0,UINT(h),pixels.data(),&details,DIB_RGB_COLORS):0;DeleteObject(bitmap);DeleteDC(copy);ReleaseDC(nullptr,screen);
+ if(got!=h)return false;
+ // A compositor/remote-session black frame is not a screenshot success.
+ std::set<uint32_t> colors;for(size_t i=0;i<pixels.size();i+=4*97){uint32_t rgb=uint32_t(pixels[i])|uint32_t(pixels[i+1])<<8|uint32_t(pixels[i+2])<<16;colors.insert(rgb);if(colors.size()>12)break;}
+ if(colors.size()<=12)return false;
+ BITMAPFILEHEADER file{};file.bfType=0x4d42;file.bfOffBits=sizeof(file)+sizeof(BITMAPINFOHEADER);file.bfSize=file.bfOffBits+DWORD(pixels.size());
+ std::ofstream out(output,std::ios::binary);out.write(reinterpret_cast<const char*>(&file),sizeof(file));out.write(reinterpret_cast<const char*>(&details.bmiHeader),sizeof(BITMAPINFOHEADER));out.write(reinterpret_cast<const char*>(pixels.data()),std::streamsize(pixels.size()));out.flush();return bool(out);
+}
+void sizeFixtureWindow(HWND h){RECT area{};if(SystemParametersInfoW(SPI_GETWORKAREA,0,&area,0)){int width=std::min(1120,int(area.right-area.left)),height=std::min(800,int(area.bottom-area.top));SetWindowPos(h,HWND_TOP,area.left+std::max(0,(int(area.right-area.left)-width)/2),area.top+std::max(0,(int(area.bottom-area.top)-height)/2),width,height,SWP_SHOWWINDOW);SetForegroundWindow(h);}}
 hstring hs(const std::wstring& s){return hstring(s);}
 hstring hs(const std::string& s){return to_hstring(s);}
 TextBlock label(const hstring& text,double size=14,bool bold=false,bool quiet=false){
@@ -284,14 +307,22 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
   resetProvider();refresh();traceStage("provider refresh queued");
   // Nearby uses host revision events, not a UI poll timer.
   if(!fixture){dashboardTimer=window.DispatcherQueue().CreateTimer();dashboardTimer.Interval(std::chrono::seconds(15));dashboardTimer.Tick([this](auto&&,auto&&){refresh();});dashboardTimer.Start();}
-  if(smoke){auto tick=window.DispatcherQueue().CreateTimer();tick.Interval(std::chrono::milliseconds(250));tick.IsRepeating(true);auto attempts=std::make_shared<int>(0);tick.Tick([this,tick,attempts](auto&&,auto&&){
-   if(lastRevision==0&&++*attempts<60)return;
-   tick.Stop();traceStage("fixture assertion start");routeTo(12);obswinui::NearbySnapshot x;x.enabled=true;x.available=true;x.peers={{"fixture-peer",L"Fixture device",true}};x.files={L"fixture.pdf"};applyNearby(x);bool stable=usedText.Text()==L"1h 0m"&&coverageText.Text()==L"1h 5m"&&peerButtons.size()==1&&fileBar.Visibility()==Visibility::Collapsed;
-   auto original=peerButtons.begin()->second;applyNearby(x);stable=stable&&peerButtons.begin()->second==original;
-   x.phase=obswinui::NearbyPhase::Transfer;x.busy=true;x.title=L"fixture.pdf";x.file=2;x.fileTotal=4;x.total=2;x.totalBytes=8;applyNearby(x);stable=stable&&fileBar.Visibility()==Visibility::Visible&&totalBar.Visibility()==Visibility::Visible;
-   x.phase=obswinui::NearbyPhase::Receipt;x.busy=false;x.receiptId=1;x.title=L"File delivered";x.detail=L"Signed receipt confirmed";applyNearby(x);stable=stable&&receipt.IsOpen()&&fileBar.Visibility()==Visibility::Collapsed;
-   std::ofstream out{std::filesystem::path(smokePath)};out<<(stable?"PASS WinUI shell and native Nearby state controls":"FAIL WinUI states")<<"\n";out.close();traceStage(stable?"fixture assertions PASS":"fixture assertions FAIL");window.Close();
-  });tick.Start();}
+  if(smoke){auto tick=window.DispatcherQueue().CreateTimer();tick.Interval(std::chrono::milliseconds(500));tick.IsRepeating(true);
+   auto attempts=std::make_shared<int>(0);auto phase=std::make_shared<int>(0);auto demo=std::make_shared<obswinui::NearbySnapshot>();
+   tick.Tick([this,tick,attempts,phase,demo](auto&&,auto&&){
+    if(lastRevision==0&&++*attempts<30)return;
+    auto folder=std::filesystem::path(smokePath).parent_path();
+    if(*phase==0){sizeFixtureWindow(owner());routeTo(0);*phase=1;return;}
+    if(*phase==1){traceStage(captureFixtureWindow(owner(),folder/L"WINUI-OVERVIEW.bmp")?"overview screenshot captured":"overview screenshot unavailable");routeTo(12);demo->enabled=true;demo->available=true;demo->hostConnected=true;demo->status=L"Explicit synthetic fixture · not live devices";demo->peers={{"fixture-peer",L"Fixture device",true,true,L"LAN"}};demo->files={L"fixture.pdf"};applyNearby(*demo);*phase=2;return;}
+    if(*phase==2){traceStage(captureFixtureWindow(owner(),folder/L"WINUI-NEARBY.bmp")?"Nearby screenshot captured":"Nearby screenshot unavailable");tick.Stop();traceStage("fixture assertion start");
+     auto x=*demo;bool stable=usedText.Text()==L"1h 0m"&&coverageText.Text()==L"1h 5m"&&peerButtons.size()==1&&fileBar.Visibility()==Visibility::Collapsed;
+     auto original=peerButtons.begin()->second;applyNearby(x);stable=stable&&peerButtons.begin()->second==original;
+     x.phase=obswinui::NearbyPhase::Transfer;x.busy=true;x.title=L"fixture.pdf";x.file=2;x.fileTotal=4;x.total=2;x.totalBytes=8;applyNearby(x);stable=stable&&fileBar.Visibility()==Visibility::Visible&&totalBar.Visibility()==Visibility::Visible;
+     x.phase=obswinui::NearbyPhase::Receipt;x.busy=false;x.receiptId=1;x.title=L"File delivered";x.detail=L"Signed receipt confirmed";applyNearby(x);stable=stable&&receipt.IsOpen()&&fileBar.Visibility()==Visibility::Collapsed;
+     std::ofstream out{std::filesystem::path(smokePath)};out<<(stable?"PASS WinUI shell and native Nearby state controls":"FAIL WinUI states")<<"\n";out.close();traceStage(stable?"fixture assertions PASS":"fixture assertions FAIL");window.Close();
+    }
+   });tick.Start();}
+
   window.Closed([this](auto&&,auto&&){traceStage("window closed");if(timer)timer.Stop();if(dashboardTimer)dashboardTimer.Stop();cancelAndClose();++generation;if(nearby)nearby->attachPairUi(false);nearby.reset();if(notificationsRegistered)try{winrt::Microsoft::Windows::AppNotifications::AppNotificationManager::Default().Unregister();}catch(...){}});
  }
 };

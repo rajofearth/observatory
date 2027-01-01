@@ -55,7 +55,7 @@ else()
   set(ARCH x64)
 endif()
 target_link_directories(Observatory-WinUI PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.winapp/lib/${ARCH}")
-target_link_libraries(Observatory-WinUI PRIVATE obs-ipc WindowsApp.lib OneCoreUap.lib Microsoft.WindowsAppRuntime.Bootstrap.lib bcrypt ncrypt crypt32 winhttp shell32 ole32 uuid dnsapi iphlpapi ws2_32 user32)
+target_link_libraries(Observatory-WinUI PRIVATE obs-ipc WindowsApp.lib OneCoreUap.lib Microsoft.WindowsAppRuntime.Bootstrap.lib bcrypt ncrypt crypt32 winhttp shell32 ole32 uuid dnsapi iphlpapi ws2_32 user32 gdi32 dwmapi)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.winapp/bin/${ARCH}")
   add_custom_command(TARGET Observatory-WinUI POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/.winapp/bin/${ARCH}" "$<TARGET_FILE_DIR:Observatory-WinUI>")

@@ -92,6 +92,12 @@ jobs:
           Write-Host "Fixture process result: $exit"
           if(Test-Path "$path.trace"){Get-Content "$path.trace"}
           if(Test-Path $path){Get-Content $path}
+          # Actual fixture-window captures, not mockups. Preserve BMP if PNG conversion cannot run.
+          foreach($name in @('WINUI-OVERVIEW','WINUI-NEARBY')){
+            $bmp=Join-Path (Resolve-Path review-output).Path "$name.bmp"
+            if(Test-Path $bmp){try{Add-Type -AssemblyName System.Drawing; $image=[System.Drawing.Bitmap]::new($bmp);try{$image.Save((Join-Path (Resolve-Path review-output).Path "$name.png"),[System.Drawing.Imaging.ImageFormat]::Png)}finally{$image.Dispose()}}catch{Write-Warning "PNG conversion unavailable; original BMP retained"}}
+            else{Write-Warning "$name actual visible-window capture unavailable"}
+          }
           if($timedOut -or $p.ExitCode -ne 0 -or !(Test-Path $path) -or ((Get-Content $path -Raw)-notmatch '^PASS')){
             Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=$start} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'Observatory-WinUI.exe' } | Select-Object -First 4 TimeCreated,Id,ProviderName,Message | Format-List
             throw "WinUI fixture smoke failed: $exit"
