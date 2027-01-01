@@ -1,6 +1,7 @@
 // Run manually only in hosted QA. Tests an independently created temp Startup
 // fixture; never reads/writes the account's real Startup folder.
 #include <windows.h>
+#include <objbase.h>
 #include <iostream>
 #include "startup_registration.hpp"
 int wmain(int argc,wchar_t** argv){
