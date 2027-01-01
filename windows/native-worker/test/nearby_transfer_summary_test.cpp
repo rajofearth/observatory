@@ -1,0 +1,5 @@
+#include "nearby_transfer_summary.hpp"
+#include <cassert>
+#include <iostream>
+using namespace obsnearby;
+int main(){std::vector<OutgoingFile> rows{{"a","first","peer",100,true,100,0,false,{}},{"b","second","peer",200,false,40,10,false,{}}};auto batch=outgoingSummary(rows,{"a","b"},"Peer");assert(batch&&batch->index==2&&batch->count==2&&batch->phase=="Sending"&&batch->batchKnown&&batch->batchTotal==300&&batch->batchSent==140&&batch->batchVerified==100&&!batch->receipt&&batch->verified==0&&batch->eta==16);rows[1].sent=200;rows[1].rate=0;batch=outgoingSummary(rows,{"a","b"},"Peer");assert(batch->phase=="Awaiting signed receipt"&&!batch->receipt&&batch->batchVerified==100&&batch->batchSent==300);rows[1].paused=true;batch=outgoingSummary(rows,{"a","b"},"Peer");assert(batch->phase=="Sending paused");rows[1].delivered=true;rows[1].paused=false;batch=outgoingSummary(rows,{"a","b"},"Peer");assert(batch->receipt&&batch->batchVerified==300&&batch->phase=="Delivered");assert(!outgoingSummary(rows,{"missing"},"Peer"));std::cout<<"PASS aggregate sent != verified receipt, exact indexes, pause, waiting ACK, delivered\n";}
