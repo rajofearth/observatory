@@ -16,3 +16,7 @@ for test in nearby_frame_test nearby_engine_test nearby_meter_test; do
   g++ -std=c++17 -O2 -DOBSRELAY_TEST_FIXTURE -I"$r/include" "$r/test/$test.cpp" "$r/src/encoding.cpp" "$r/src/wire.cpp" "$r/src/crypto_openssl_test.cpp" -lcrypto -o "$temp/$test"
   "$temp/$test"
 done
+
+# Pure UI-state gate: no Windows hardware, file transfers or network required.
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I"$r/include" "$r/test/nearby_presentation_test.cpp" -o "$temp/nearby-presentation"
+"$temp/nearby-presentation"
