@@ -1,6 +1,6 @@
 package dev.observatory.probe;
-/** Explicit user opt-in keeps an existing foreground collector available.
- * Never starts a background service solely for files. */
+/** Background file sharing requires a live, explicitly started sharing foreground
+ * service. Telemetry state is not an input; persisted preference alone is insufficient. */
 final class NearbyRunPolicy {
- static boolean active(boolean screen,boolean collector,boolean enabled){return screen||(collector&&enabled);}
+ static boolean active(boolean screen,boolean sharingForeground,boolean enabled){return screen||(sharingForeground&&enabled);}
 }

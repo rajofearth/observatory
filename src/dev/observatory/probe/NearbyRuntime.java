@@ -12,11 +12,10 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 
 /** Single process owner. UI attaches to snapshots; the already-authorized foreground
- * collector may keep the same transport alive after the sharing Activity closes.
+ * independently opted-in sharing service keeps transport alive after the sharing Activity closes.
  * No new Android permission, no foreground service start from the background. */
 final class NearbyRuntime {
  private static NearbyRuntime singleton;
- static synchronized void collectorState(Context c,boolean running){if(singleton!=null)singleton.collector(running);else if(running&&c.getSharedPreferences("nearby_runtime",Context.MODE_PRIVATE).getBoolean("enabled",false))get(c).collector(true);}
  static synchronized NearbyRuntime get(Context c){if(singleton==null)singleton=new NearbyRuntime(c.getApplicationContext());return singleton;}
  final Context app;
  final NearbyTrustStore trust;
@@ -33,18 +32,18 @@ final class NearbyRuntime {
  volatile NearbyProgress progress;volatile RelayDownloadsDestination.SavedFile lastSaved;
  volatile String status="Nearby unavailable";
  private volatile NearbySocket.Client receiving;
- private volatile Object uiOwner;private volatile boolean collector,enabled;private volatile Runnable listener;
+ private volatile Object uiOwner;private volatile boolean sharingForeground,enabled;private volatile Runnable listener;
  private NearbyProgress pendingBatch;private String pendingPeer="";private List<String> pendingItems=Collections.emptyList();
  private String networkKey="";private long nextStart;private int retries,cursor;private long nextPoll;private long notifyAt;
- private NearbyRuntime(Context c){app=c;trust=new NearbyTrustStore(c);prefs=c.getSharedPreferences("nearby_runtime",Context.MODE_PRIVATE);enabled=prefs.getBoolean("enabled",false);collector=MotionService.running&&Store.active(c);if(prefs.getBoolean("paused",false))autoReceive.pause();io.scheduleWithFixedDelay(this::tickSafe,0,1200,TimeUnit.MILLISECONDS);}
+ private NearbyRuntime(Context c){app=c;trust=new NearbyTrustStore(c);prefs=c.getSharedPreferences("nearby_runtime",Context.MODE_PRIVATE);enabled=prefs.getBoolean("enabled",false);if(prefs.getBoolean("paused",false))autoReceive.pause();io.scheduleWithFixedDelay(this::tickSafe,0,1200,TimeUnit.MILLISECONDS);}
  String selectedVpn(){return prefs.getString("selected_tailnet_ip","");}
  void selectedVpn(String address){if(!address.isEmpty()&&!"@auto".equals(address))NearbyRoute.address(address);prefs.edit().putString("selected_tailnet_ip",address).remove("confirmed_tailnet_ip").apply();nextTailCheck=0;wake();changed();}
  boolean tailnetReady(){return tailListener!=null;}
- boolean enabled(){return enabled;} boolean background(){return enabled&&collector;}
- boolean active(){return NearbyRunPolicy.active(uiOwner!=null,collector,enabled);}
+ boolean enabled(){return enabled;} boolean background(){return enabled&&sharingForeground;}
+ boolean active(){return NearbyRunPolicy.active(uiOwner!=null,sharingForeground,enabled);}
  synchronized void attach(Object owner,Runnable cb){uiOwner=owner;listener=cb;wake();}
  synchronized void detach(Object owner){if(uiOwner!=owner)return;uiOwner=null;listener=null;if(pairing!=null)pairing.clear();if(!active())interrupt();wake();}
- void collector(boolean running){collector=running;if(!active())interrupt();wake();}
+ void sharingForeground(boolean running){sharingForeground=running;if(!active())interrupt();wake();changed();}
  void enabled(boolean value){enabled=value;prefs.edit().putBoolean("enabled",value).apply();if(!active())interrupt();wake();changed();}
  void paused(boolean value){if(value){autoReceive.pause();interrupt();}else autoReceive.resume();prefs.edit().putBoolean("paused",value).apply();wake();changed();}
  void revoke(String id)throws Exception{if(pairing!=null)pairing.forgetPeer(id);else trust.forget(id);tailAllowed=Collections.emptySet();tailDevices=Collections.emptyList();interrupt();wake();changed();}
@@ -69,7 +68,7 @@ final class NearbyRuntime {
   tailAllowed=Collections.unmodifiableSet(allow);tailDevices=Collections.unmodifiableList(ds);
  }
  private void tick()throws Exception{
-  long now=SystemClock.elapsedRealtime();if(!active()){if(lan!=null||pairing!=null||tailListener!=null)stopNetwork();status="Open Nearby or enable it while tracking runs";return;}
+  long now=SystemClock.elapsedRealtime();if(!active()){if(lan!=null||pairing!=null||tailListener!=null)stopNetwork();status="Open Nearby or start background sharing";return;}
   if(local==null){local=trust.identity();pairing=new NearbyPairBroker(local,trust);}
   Map<String,RelayCrypto.Peer> pins=new LinkedHashMap<>();for(RelayCrypto.Peer p:trust.peers())pins.put(p.id,p);presence.retain(pins.keySet());tailPresence.retain(pins.keySet());routeRefresh.keySet().retainAll(pins.keySet());
   refreshTail(now,pins);

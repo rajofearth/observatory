@@ -23,6 +23,7 @@
  </activity>
  <service android:name="dev.observatory.probe.SignalListener" android:label="Observatory notification statistics" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
  <service android:name="dev.observatory.probe.CollectorJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
+ <service android:name="dev.observatory.probe.NearbySharingService" android:exported="false" android:foregroundServiceType="connectedDevice"/>
  <service android:name="dev.observatory.probe.MotionService" android:exported="false" android:foregroundServiceType="location"/>
  <receiver android:name="dev.observatory.probe.BootReceiver" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>
  <service android:name="dev.observatory.probe.UpdateCheckJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
