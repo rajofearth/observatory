@@ -35,8 +35,8 @@ ARM64 worker/reader can be staged for the user's ARM64 Windows machine.
   candidate, import signed approvals, registry/endpoint updates and cancel use
   the native file picker. Worker calls are bounded off the UI thread and receipts
   are shown only when validated. These action surfaces are source-complete for
-  the listed flows but not yet compiled or physically verified; thumbnail
-  previews, advanced pagination and the persistent Nearby IPC host remain
+  the listed flows but not yet compiled or physically verified; verified selected-item thumbnail preview, local media pagination and journal clip pagination
+  are wired. More advanced interaction refinements and the persistent Nearby IPC host remain
   subsequent migration work. The previous UI remains available in Git for
   rollback. No public release.
 

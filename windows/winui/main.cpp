@@ -12,6 +12,8 @@
 #include <winrt/Windows.UI.Core.h>
 #include <winrt/Windows.UI.Text.h>
 #include <winrt/Windows.UI.Xaml.Interop.h>
+#include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
 #include <winrt/Microsoft.UI.Xaml.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.Primitives.h>
@@ -106,17 +108,18 @@ struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataP
  std::vector<obsstats::Meta> phoneMeta;bool selectingPhone=false;
  std::shared_ptr<const obsdash::DashboardSnapshot> latestDashboard;
  bool actionBusy=false;std::shared_ptr<std::atomic_bool> cancelAction;
- TextBlock journalActionStatus{nullptr},mediaActionStatus{nullptr},transferActionStatus{nullptr},deviceActionStatus{nullptr},shareActionStatus{nullptr};
- ComboBox journalPick{nullptr},journalInboxPick{nullptr},mediaPick{nullptr},mediaControlPick{nullptr},relayPeerPick{nullptr},queuePick{nullptr},inboxPick{nullptr},sharePeerPick{nullptr};
+ TextBlock journalActionStatus{nullptr},mediaActionStatus{nullptr},transferActionStatus{nullptr},deviceActionStatus{nullptr},shareActionStatus{nullptr},statsActionStatus{nullptr};
+ ComboBox journalPick{nullptr},journalInboxPick{nullptr},mediaPick{nullptr},mediaControlPick{nullptr},relayPeerPick{nullptr},queuePick{nullptr},inboxPick{nullptr},sharePeerPick{nullptr},statsInboxPick{nullptr},shareQueuePick{nullptr};
  TextBox ownerFingerprint{nullptr},deviceLabel{nullptr};CheckBox shareApps{nullptr};
  StableList journalDetails,mediaRows;
- std::vector<obsjournal::Session> journalSessions;obsui::InboxPage journalInbox,relayInbox,mediaControls;
+ std::vector<obsjournal::Session> journalSessions;obsui::InboxPage journalInbox,relayInbox,mediaControls,statsInbox;
+ std::optional<obsjournal::Session> detailSession;std::optional<int64_t> journalNext;std::vector<obsshare::Outgoing> shareOutgoing;Image mediaPreview{nullptr};
  obsmedia::Ui mediaState;std::optional<obsmedia::DownloadDisplay> download;
  std::vector<obsui::Peer> relayPeers,sharePeers;std::optional<obsui::Candidate> pendingEnrollment;
  void runAction(obs::J,DWORD,TextBlock,std::function<void(const obs::J&)>);
  void addCommand(StackPanel const&,hstring,TextBlock,std::function<void()>);
- void initDeviceActions(StackPanel const&);void initJournalActions(StackPanel const&);void initMediaActions(StackPanel const&);void initTransferActions(StackPanel const&);void initShareActions(StackPanel const&);
- void loadMedia();void mediaRequest(std::string target,std::string cursor="");void loadDownload();void relayFile(bool send);void syncRelayChoices(const obsdash::DashboardSnapshot&);
+ void initDeviceActions(StackPanel const&);void initJournalActions(StackPanel const&);void initMediaActions(StackPanel const&);void initTransferActions(StackPanel const&);void initShareActions(StackPanel const&);void initStatsActions(StackPanel const&);
+ void loadMedia(size_t offset=0);fire_and_forget showThumbnail(obsmedia::Item,obs::J);void readJournal(const obsjournal::Session&,std::optional<int64_t> after={});void mediaRequest(std::string target,std::string cursor="");void loadDownload();void relayFile(bool send);void syncRelayChoices(const obsdash::DashboardSnapshot&);
  obsui::Model relayModel()const;
  void stopWaiting(){if(cancelAction)cancelAction->store(true);}
  void cancelAndClose(){if(cancelAction)cancelAction->store(true);}
@@ -168,7 +171,7 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
   p=newPage(7,L"No verified media scope. Media browsing and download require an explicitly granted device.");initMediaActions(p);
   p=newPage(8,L"Use Nearby share for direct local files, or an explicitly enrolled relay recipient.");auto b=action(L"Open Nearby share",true);b.Click([this](auto&&,auto&&){routeTo(12);});p.Children().Append(b);p.Children().Append(queue.view);initTransferActions(p);
   p=newPage(9,L"Local history is read-only. Paired reports must be authenticated; unavailable sources never become synthetic data.");auto access=action(L"Choose local journal folder");access.Click([this](auto&&,auto&&){try{auto paths=pickFiles(owner(),true);if(!paths.empty()){scopeOverride=paths[0].wstring();resetProvider();refresh();}}catch(...){text(status[9],L"Could not choose the folder.");}});p.Children().Append(access);
-  p=newPage(10,L"No verified paired report.");phonePicker=ComboBox();phonePicker.Header(box_value(L"Phone source"));phonePicker.PlaceholderText(L"Choose a verified phone source");phonePicker.SelectionChanged([this](auto&&,auto&&){if(selectingPhone||!provider)return;int i=phonePicker.SelectedIndex();if(i>=0&&size_t(i)<phoneMeta.size()){auto m=phoneMeta[size_t(i)];provider->selectPhoneSource(m.device,m.source);refresh();}});p.Children().Append(phonePicker);p.Children().Append(paired.view);
+  p=newPage(10,L"No verified paired report.");phonePicker=ComboBox();phonePicker.Header(box_value(L"Phone source"));phonePicker.PlaceholderText(L"Choose a verified phone source");phonePicker.SelectionChanged([this](auto&&,auto&&){if(selectingPhone||!provider)return;int i=phonePicker.SelectedIndex();if(i>=0&&size_t(i)<phoneMeta.size()){auto m=phoneMeta[size_t(i)];provider->selectPhoneSource(m.device,m.source);refresh();}});p.Children().Append(phonePicker);p.Children().Append(paired.view);initStatsActions(p);
   p=newPage(11,L"Sharing a PC day requires a fresh local source, verified enrollment and an explicit recipient.");initShareActions(p);
   buildNearby();
  }
