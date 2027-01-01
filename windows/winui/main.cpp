@@ -3,6 +3,7 @@
 // Inspired by Microsoft's MIT programmatic C++/WinRT sample; attribution in README.
 #include <winsock2.h>
 #include <windows.h>
+#include <appmodel.h>
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <microsoft.ui.xaml.window.h>
@@ -39,9 +40,9 @@
 #include "../native-ui/core/pc_share_ui.hpp"
 extern "C" {HRESULT __stdcall MddBootstrapInitialize2(UINT32,PCWSTR,PACKAGE_VERSION,UINT32) noexcept;void __stdcall MddBootstrapShutdown() noexcept;}
 using namespace winrt;
-using namespace Microsoft::UI::Xaml;
-using namespace Microsoft::UI::Xaml::Controls;
-using namespace Microsoft::UI::Dispatching;
+using namespace winrt::Microsoft::UI::Xaml;
+using namespace winrt::Microsoft::UI::Xaml::Controls;
+using namespace winrt::Microsoft::UI::Dispatching;
 using winrt::Windows::Foundation::IInspectable;
 namespace {
 hstring hs(const std::wstring& s){return hstring(s);}
@@ -91,11 +92,11 @@ struct StableList {
 struct Route {const wchar_t* name;Symbol icon;};
 constexpr Route routes[]={{L"Your day",Symbol::Home},{L"Timeline",Symbol::Clock},{L"Apps",Symbol::AllApps},{L"Device health",Symbol::View},{L"Movement",Symbol::Map},{L"Devices",Symbol::Contact},{L"Journal",Symbol::Audio},{L"Media and files",Symbol::Pictures},{L"Transfers",Symbol::Share},{L"Privacy and access",Symbol::Setting},{L"Paired stats",Symbol::Library},{L"Share PC day",Symbol::Document},{L"Nearby share",Symbol::Send}};
 }
-struct App : ApplicationT<App,Microsoft::UI::Xaml::Markup::IXamlMetadataProvider> {
- using IXamlType=Microsoft::UI::Xaml::Markup::IXamlType;
+struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataProvider> {
+ using IXamlType=winrt::Microsoft::UI::Xaml::Markup::IXamlType;
  IXamlType GetXamlType(Windows::UI::Xaml::Interop::TypeName const&){return nullptr;}
  IXamlType GetXamlType(hstring const&){return nullptr;}
- com_array<Microsoft::UI::Xaml::Markup::XmlnsDefinition> GetXmlnsDefinitions(){return {};}
+ com_array<winrt::Microsoft::UI::Xaml::Markup::XmlnsDefinition> GetXmlnsDefinitions(){return {};}
  Window window{nullptr};NavigationView nav{nullptr};DispatcherQueueTimer timer{nullptr},dashboardTimer{nullptr};
  std::vector<ScrollViewer> pages;std::vector<NavigationViewItem> navItems;
  std::vector<TextBlock> status;
@@ -227,7 +228,7 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
   if(s.fileTotal){auto value=std::clamp(100.0*s.file/s.fileTotal,0.,100.);if(fileBar.Value()!=value)fileBar.Value(value);}if(s.totalBytes){auto value=std::clamp(100.0*s.total/s.totalBytes,0.,100.);if(totalBar.Value()!=value)totalBar.Value(value);}
   if(s.phase==P::Receipt&&s.receiptId!=lastReceipt){lastReceipt=s.receiptId;receipt.Title(hs(s.title));receipt.Message(hs(s.detail));receipt.IsOpen(true);
    if(!fixture)try{
-    using namespace Microsoft::Windows::AppNotifications;using namespace Microsoft::Windows::AppNotifications::Builder;
+    using namespace winrt::Microsoft::Windows::AppNotifications;using namespace winrt::Microsoft::Windows::AppNotifications::Builder;
     auto manager=AppNotificationManager::Default();if(!notificationsRegistered){manager.Register();notificationsRegistered=true;}
     manager.Show(AppNotificationBuilder().AddText(L"Observatory").AddText(hs(s.title)).BuildNotification());
    }catch(...){} // In-app signed receipt remains visible when OS notifications are unavailable.
@@ -257,7 +258,7 @@ std::shared_ptr<obsdash::DashboardProvider> provider;
    x.phase=obswinui::NearbyPhase::Receipt;x.busy=false;x.receiptId=1;x.title=L"File delivered";x.detail=L"Signed receipt confirmed";applyNearby(x);stable=stable&&receipt.IsOpen()&&fileBar.Visibility()==Visibility::Collapsed;
    std::ofstream out{std::filesystem::path(smokePath)};out<<(stable?"PASS WinUI shell and native Nearby state controls":"FAIL WinUI states")<<"\n";out.close();window.Close();
   });tick.Start();}
-  window.Closed([this](auto&&,auto&&){if(timer)timer.Stop();if(dashboardTimer)dashboardTimer.Stop();cancelAndClose();++generation;nearby.reset();if(notificationsRegistered)try{Microsoft::Windows::AppNotifications::AppNotificationManager::Default().Unregister();}catch(...){}});
+  window.Closed([this](auto&&,auto&&){if(timer)timer.Stop();if(dashboardTimer)dashboardTimer.Stop();cancelAndClose();++generation;nearby.reset();if(notificationsRegistered)try{winrt::Microsoft::Windows::AppNotifications::AppNotificationManager::Default().Unregister();}catch(...){}});
  }
 };
 void App::resetProvider(){
