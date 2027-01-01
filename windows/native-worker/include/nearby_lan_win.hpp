@@ -18,6 +18,7 @@ public:
  WindowsLan(const LocalLink&,const string& ownId,const string& label,uint16_t listeningPort);
  ~WindowsLan();WindowsLan(const WindowsLan&)=delete;WindowsLan& operator=(const WindowsLan&)=delete;
  std::vector<Discovered> peers()const;bool advertised()const;uint32_t registrationStatus()const;
+ void invalidateEndpoint(const Discovered&);
  void stop()noexcept;
 };
 }

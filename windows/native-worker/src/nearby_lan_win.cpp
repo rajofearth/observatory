@@ -64,5 +64,7 @@ WindowsLan::WindowsLan(const LocalLink& link,const string& ownId,const string& l
 WindowsLan::~WindowsLan(){stop();}void WindowsLan::stop()noexcept{if(p)p->stop();}
 uint32_t WindowsLan::registrationStatus()const{std::lock_guard<std::mutex> g(p->lock);return uint32_t(p->regStatus);}
 bool WindowsLan::advertised()const{std::lock_guard<std::mutex> g(p->lock);return p->open&&p->registered;}
+// An unreachable endpoint is only a failed discovery hint, never a trust change.
+void WindowsLan::invalidateEndpoint(const Discovered& dead){std::lock_guard<std::mutex> g(p->lock);for(auto it=p->found.begin();it!=p->found.end();){const auto& peer=it->second.peer;if(peer.id==dead.id&&peer.address==dead.address&&peer.port==dead.port)it=p->found.erase(it);else ++it;}}
 std::vector<Discovered> WindowsLan::peers()const{std::lock_guard<std::mutex> g(p->lock);std::vector<Discovered> out;auto now=std::chrono::steady_clock::now();for(auto it=p->announced.begin();it!=p->announced.end();){if(it->second<=now){p->found.erase(it->first);it=p->announced.erase(it);}else ++it;}for(auto& item:p->found)if(item.second.expiry>now)out.push_back(item.second.peer);return out;}
 }
